@@ -87,6 +87,13 @@ class MainActivity : Activity() {
     private var customHigh = 0
     private val folderPrefs by lazy { getSharedPreferences("selected_folders", MODE_PRIVATE) }
     private var source = "DEVICE"
+    private var page = InfinityPage.MUSIC
+    private var musicSource = "DEVICE"
+    private var radioSource = "RADIO"
+    private lateinit var swipeHost: InfinitySwipeHost
+    private lateinit var pageIndicator: TextView
+    private val panels = mutableMapOf<InfinityPage, View>()
+    private val pageTabs = mutableMapOf<InfinityPage, Button>()
     private var folderScanGeneration = 0
     private var currentDisplaySize = 0
     private var scanGeneration = 0
@@ -113,6 +120,7 @@ class MainActivity : Activity() {
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
             refreshNowPlaying()
+            scheduleTicker()
         }
         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
             status("Playback error: ${error.errorCodeName}. Try another audio file.")
@@ -121,9 +129,15 @@ class MainActivity : Activity() {
 
     private val ticker = object : Runnable {
         override fun run() {
+            if (controller?.isPlaying != true) return
             refreshNowPlaying()
-            clock.postDelayed(this, powerSaving.refreshIntervalMillis(controller?.isPlaying == true))
+            scheduleTicker()
         }
+    }
+
+    private fun scheduleTicker() {
+        clock.removeCallbacks(ticker)
+        if (controller?.isPlaying == true) clock.postDelayed(ticker, powerSaving.refreshIntervalMillis(true))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -131,6 +145,11 @@ class MainActivity : Activity() {
         window.statusBarColor = COLOR_BG
         window.navigationBarColor = COLOR_BG
         buildUi()
+        savedInstanceState?.let { saved ->
+            musicSource = saved.getString("infinity.music") ?: "DEVICE"
+            radioSource = saved.getString("infinity.radio") ?: "RADIO"
+            selectPage(InfinityPage.entries.firstOrNull { it.name == saved.getString("infinity.page") } ?: InfinityPage.MUSIC)
+        }
         publishShortcuts()
         pendingShortcut = intent.getStringExtra(EXTRA_SHORTCUT)
     }
@@ -140,12 +159,12 @@ class MainActivity : Activity() {
         connect()
         checkAudioPermissionAndScan()
         scanFolders()
-        clock.post(ticker)
     }
 
     override fun onStop() {
         spectrumView?.stop()
         clock.removeCallbacks(ticker)
+        seeking = false
         controller?.removeListener(playerListener)
         controller = null
         controllerFuture?.let { MediaController.releaseFuture(it) }
@@ -181,6 +200,7 @@ class MainActivity : Activity() {
             controller = result
             result.addListener(playerListener)
             refreshNowPlaying()
+            scheduleTicker()
             fetchEffectCapabilities()
             pendingPickedUri?.let { uri ->
                 pendingPickedUri = null
@@ -295,8 +315,8 @@ class MainActivity : Activity() {
     }
 
     private fun switchPlaylist(next: String, startPlayback: Boolean = false) {
-        source = next
-        filterLibrary()
+        val target = if (next == "RADIO" || next == "MY RADIO") InfinityPage.RADIO else InfinityPage.MUSIC
+        selectPage(target, sourceOverride = next)
         if (startPlayback) {
             if (currentDisplaySize > 0) playSelection(0)
             else status("No tracks in $source. Import a folder or choose another playlist.")
@@ -809,10 +829,17 @@ class MainActivity : Activity() {
             ?: "Choose a track"
         artistView.text = media?.mediaMetadata?.artist?.toString()?.takeIf { it.isNotBlank() }
             ?: "Local audio • ExoPlayer"
-        playButton.text = if (c?.isPlaying == true) "Ⅱ" else "▶"
+        val pauseAction = c != null && TransportPolicy.action(media != null, c.playWhenReady,
+            c.playbackState == Player.STATE_IDLE, c.playbackState == Player.STATE_ENDED) == TransportPolicy.Action.PAUSE
+        playButton.text = if (pauseAction) "Ⅱ" else "▶"
+        playButton.contentDescription = if (pauseAction) "Pause" else "Play"
+        playButton.isEnabled = media != null
         val duration = c?.duration ?: C.TIME_UNSET
         val current = c?.currentPosition?.coerceAtLeast(0L) ?: 0L
-        progressView.text = "${formatTime(current)}  /  ${formatTime(duration)}"
+        if (!seeking) {
+            val time = "${formatTime(current)}  /  ${formatTime(duration)}"
+            progressView.text = if (c?.playbackState == Player.STATE_BUFFERING) "Buffering · $time" else time
+        }
         refreshLyricsIfNeeded()
         val lyricIndex = TimedLyrics.activeIndex(lyricLines, current)
         lyricView.text = if (lyricIndex >= 0) "♫ ${lyricLines[lyricIndex].text}"
@@ -1164,6 +1191,50 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("infinity.page", page.name)
+        outState.putString("infinity.music", musicSource)
+        outState.putString("infinity.radio", radioSource)
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun selectPage(target: InfinityPage, incoming: Float = 0f, sourceOverride: String? = null) {
+        val changed = page != target
+        if (target == InfinityPage.MUSIC || target == InfinityPage.RADIO) {
+            source = sourceOverride ?: if (target == InfinityPage.MUSIC) musicSource else radioSource
+            if (target == InfinityPage.MUSIC) musicSource = source else radioSource = source
+            filterLibrary()
+        }
+        page = target
+        val active = panels.getValue(target)
+        panels.values.distinct().forEach {
+            it.animate().cancel()
+            it.translationX = 0f
+            it.visibility = if (it === active) View.VISIBLE else View.GONE
+        }
+        swipeHost.activate(target, active)
+        pageIndicator.text = "${target.title} · ${target.ordinal + 1}/5 · Swipe ← / →"
+        pageTabs.forEach { (key, tab) ->
+            tab.isSelected = key == target
+            tab.setTextColor(if (key == target) COLOR_ACCENT else Color.WHITE)
+            tab.contentDescription = if (key == target) "${key.title}, selected" else key.title
+        }
+        if (changed && incoming != 0f) {
+            active.translationX = incoming
+            active.animate().translationX(0f).setDuration(180L).start()
+        }
+    }
+
+    private fun makeInfinityPanel(title: String, subtitle: String, actions: List<Pair<String, () -> Unit>>): View {
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(6), dp(12), dp(6), dp(12)) }
+        content.addView(label(title, 22f, COLOR_ACCENT, true))
+        content.addView(label(subtitle, 14f, COLOR_MUTED), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        actions.forEach { (name, action) ->
+            content.addView(button(name, action), LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(8) })
+        }
+        return ScrollView(this).apply { isFillViewport = true; addView(content) }
+    }
+
     private fun buildUi() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1190,6 +1261,16 @@ class MainActivity : Activity() {
         })
         toolbar.addView(button("⋮ More") { showMoreMenu() }, LinearLayout.LayoutParams(dp(92), dp(44)))
         root.addView(toolbar)
+        pageIndicator = label("Music · 1/5 · Swipe ← / →", 12f, COLOR_ACCENT, true)
+        root.addView(pageIndicator, LinearLayout.LayoutParams(-1, -2))
+        swipeHost = InfinitySwipeHost(this) { step, incoming ->
+            selectPage(page.advance(step), incoming)
+        }
+        root.addView(swipeHost, LinearLayout.LayoutParams(-1, 0, 1f))
+        val mediaPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        swipeHost.addView(mediaPage, android.widget.FrameLayout.LayoutParams(-1, -1))
+        panels[InfinityPage.MUSIC] = mediaPage
+        panels[InfinityPage.RADIO] = mediaPage
 
         // Adaptive two-row navigation: prevent the old duplicate radio shortcut and
         // preserve legible touch targets on narrow portrait displays.
@@ -1208,10 +1289,10 @@ class MainActivity : Activity() {
         categoryTabs.addView(button("★ My Radio") { switchPlaylist("MY RADIO") },
             LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(5) })
         tabs.addView(categoryTabs, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-        root.addView(tabs)
+        mediaPage.addView(tabs)
 
         sourceView = label("DEVICE · 0 items", 12f, COLOR_ACCENT, true)
-        root.addView(sourceView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        mediaPage.addView(sourceView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         filterView = EditText(this).apply {
             hint = "Search MP3 / artist / folder / station"
             setHintTextColor(0xFF8296A7L.toInt())
@@ -1226,9 +1307,9 @@ class MainActivity : Activity() {
                 override fun afterTextChanged(s: Editable?) = Unit
             })
         }
-        root.addView(filterView, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(7) })
+        mediaPage.addView(filterView, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(7) })
         libraryView = label("Music library", 12f, COLOR_MUTED)
-        root.addView(libraryView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) })
+        mediaPage.addView(libraryView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) })
         trackAdapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, arrayListOf<String>()) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val view = super.getView(position, convertView, parent) as TextView
@@ -1252,8 +1333,31 @@ class MainActivity : Activity() {
             }
         }
         // This weighted ListView owns the screen's scrolling; the mini-player never scrolls away.
-        root.addView(trackList, LinearLayout.LayoutParams(-1, 0, 1f))
+        mediaPage.addView(trackList, LinearLayout.LayoutParams(-1, 0, 1f))
 
+        fun panel(key: InfinityPage, view: View) {
+            panels[key] = view
+            view.visibility = View.GONE
+            swipeHost.addView(view, android.widget.FrameLayout.LayoutParams(-1, -1))
+        }
+        panel(InfinityPage.VIDEO, makeInfinityPanel("Video", "Movies, local video and episodes", listOf(
+            "Cinema / Movies" to { startActivity(Intent(this, CinemaActivity::class.java)) },
+            "Local video / authorized URL" to { startActivity(Intent(this, LocalVideoActivity::class.java)) },
+            "ShortTV / Drama" to { startActivity(Intent(this, StoryHubActivity::class.java)) }
+        )))
+        panel(InfinityPage.YOUTUBE, makeInfinityPanel("YouTube", "Official online music and video", listOf(
+            "YouTube" to { openProvider("YouTube") },
+            "YouTube Music" to { openProvider("YouTube Music") },
+            "Spotify" to { openProvider("Spotify") },
+            "JOOX" to { openProvider("JOOX") }
+        )))
+        panel(InfinityPage.LIBRARY, makeInfinityPanel("Library", "Your files, folders and stories", listOf(
+            "Open audio file" to { openFilePicker() },
+            "Import audio folder" to { openFolderPicker() },
+            "Browse imported folders" to { switchPlaylist("FOLDERS") },
+            "Novels / Stories" to { startActivity(Intent(this, StoryHubActivity::class.java)) },
+            "More tools" to { showMoreMenu() }
+        )))
         statusView = label("Connecting…", 11f, COLOR_MUTED)
         statusView.maxLines = 2
         root.addView(statusView, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
@@ -1275,23 +1379,16 @@ class MainActivity : Activity() {
             gravity = android.view.Gravity.CENTER_VERTICAL
             contentDescription = "Pulse Player bottom navigation"
         }
-        fun addDestination(label: String, click: () -> Unit) {
-            bottomNavigation.addView(button(label, click).apply {
+        InfinityPage.entries.forEach { key ->
+            val tab = button(key.title) { selectPage(key) }.apply {
                 isFocusable = true
-                contentDescription = label
-                minHeight = dp(if (isTelevisionUi()) 56 else 48)
-            }, LinearLayout.LayoutParams(0, dp(if (isTelevisionUi()) 60 else 50), 1f).apply {
-                marginStart = dp(2)
-                marginEnd = dp(2)
+                textSize = 12f
+            }
+            pageTabs[key] = tab
+            bottomNavigation.addView(tab, LinearLayout.LayoutParams(0, dp(if (isTelevisionUi()) 60 else 50), 1f).apply {
+                marginStart = dp(2); marginEnd = dp(2)
             })
         }
-        addDestination("♫ Music") { switchPlaylist("DEVICE") }
-        addDestination("🎬 Movies") { startActivity(Intent(this, CinemaActivity::class.java)) }
-        addDestination("▣ ShortTV") { startActivity(Intent(this, StoryHubActivity::class.java)) }
-        addDestination("⇩ Files") { showPicker("Files", arrayOf("Import audio file", "Import audio folder")) { index ->
-            if (index == 0) openFilePicker() else openFolderPicker()
-        } }
-        addDestination("⚙ More") { showMoreMenu() }
         root.addView(bottomNavigation)
         val titleInfo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         titleView = label("Choose a track", 15f, Color.WHITE, true).apply {
@@ -1346,8 +1443,17 @@ class MainActivity : Activity() {
             if (c.hasPreviousMediaItem()) c.seekToPreviousMediaItem()
         } }, LinearLayout.LayoutParams(dp(48), dp(44)))
         playButton = button("▶") {
-            controller?.let { if (it.isPlaying) it.pause() else { it.prepare(); it.play() } }
-        }
+            controller?.let { c ->
+                when (TransportPolicy.action(c.currentMediaItem != null, c.playWhenReady,
+                    c.playbackState == Player.STATE_IDLE, c.playbackState == Player.STATE_ENDED)) {
+                    TransportPolicy.Action.NONE -> Unit
+                    TransportPolicy.Action.PAUSE -> c.pause()
+                    TransportPolicy.Action.PREPARE -> { c.prepare(); c.play() }
+                    TransportPolicy.Action.REPLAY -> { c.seekToDefaultPosition(); c.play() }
+                    TransportPolicy.Action.PLAY -> c.play()
+                }
+            }
+        }.apply { contentDescription = "Play"; isEnabled = false }
         mini.addView(playButton, LinearLayout.LayoutParams(dp(48), dp(44)))
         mini.addView(button("▶▶") { controller?.let { c ->
             if (c.hasNextMediaItem()) c.seekToNextMediaItem()
@@ -1372,6 +1478,7 @@ class MainActivity : Activity() {
             gravity = android.view.Gravity.END
         }
         dock.addView(progressView)
+        selectPage(page)
     }
 
     private fun seekRelative(delta: Long) {

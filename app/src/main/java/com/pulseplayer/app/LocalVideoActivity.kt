@@ -9,6 +9,8 @@ import android.widget.Button
 import android.widget.TextView
 import android.widget.EditText
 import android.widget.Toast
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -109,8 +111,11 @@ class LocalVideoActivity : Activity() {
     private fun play(uri: Uri, mimeType: String?, startPositionMs: Long = 0L) {
         playingUri = uri
         playingMime = mimeType
+        view?.player = null
         player?.release()
-        player = ExoPlayer.Builder(this).build().also {
+        player = ExoPlayer.Builder(this).setHandleAudioBecomingNoisy(true).build().also {
+            it.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             view?.player = it
             it.addListener(object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) {

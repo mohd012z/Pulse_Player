@@ -96,6 +96,12 @@ class PlaybackService : MediaSessionService() {
                         persistState()
                         updateCheckpoint(isPlaying)
                     }
+                    override fun onEvents(player: Player, events: Player.Events) {
+                        if (events.contains(Player.EVENT_POSITION_DISCONTINUITY) ||
+                            events.contains(Player.EVENT_REPEAT_MODE_CHANGED) ||
+                            events.contains(Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED) ||
+                            events.contains(Player.EVENT_PLAYBACK_PARAMETERS_CHANGED)) persistState()
+                    }
                     override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                         Log.e("PulsePlayer", "Playback failed: ${error.errorCodeName}", error)
                         persistState()
