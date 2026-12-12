@@ -8,9 +8,17 @@ internal object StreamingDirectoryDialog {
     fun show(activity: Activity, categories: List<StreamingDirectory.Category>) {
         if (categories.isEmpty()) return
         if (categories.size == 1) { showCategory(activity, categories.single()); return }
+        if (categories == StreamingDirectory.videoCategories) {
+            AlertDialog.Builder(activity).setTitle("Streaming services")
+                .setItems(categories.map { it.title }.toTypedArray()) { _, index -> showCategory(activity, categories[index]) }
+                .setNegativeButton("Close", null).show()
+            return
+        }
         AlertDialog.Builder(activity).setTitle("Streaming services")
-            .setItems(categories.map { it.title }.toTypedArray()) { _, index ->
-                showCategory(activity, categories[index])
+            .setItems((listOf("Search songs / albums") + categories.map { it.title }).toTypedArray()) { _, index ->
+                if (index == 0) PublicCatalogDialog.choose(activity,
+                    listOf(PublicCatalogPolicy.Source.SONGS, PublicCatalogPolicy.Source.ALBUMS))
+                else showCategory(activity, categories[index - 1])
             }.setNegativeButton("Close", null).show()
     }
     fun showCategory(activity: Activity, category: StreamingDirectory.Category) {

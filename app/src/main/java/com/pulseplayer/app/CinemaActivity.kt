@@ -157,6 +157,7 @@ class CinemaActivity : Activity() {
             }
             "Kids", "Education", "Music", "Games", "Fight Zone" -> searchYouTube("Browse official channels", selected + " official channels")
             else -> {
+                card("Search movie / TV metadata") { PublicCatalogDialog.choose(this, listOf(PublicCatalogPolicy.Source.MOVIES, PublicCatalogPolicy.Source.SERIES)) }
                 card("Local video / authorized stream URL") { startActivity(Intent(this, LocalVideoActivity::class.java)) }
                 card("Streaming platforms") { StreamingDirectoryDialog.show(this, StreamingDirectory.videoCategories) }
                 card("Public films · Internet Archive") { openArchive(ArchiveBrowserActivity.FILMS) }
