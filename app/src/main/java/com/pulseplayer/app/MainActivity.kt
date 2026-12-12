@@ -96,6 +96,7 @@ class MainActivity : Activity() {
     private val pageTabs = mutableMapOf<InfinityPage, Button>()
     private var folderScanGeneration = 0
     private var currentDisplaySize = 0
+    private var displayedRows: List<String> = emptyList()
     private var scanGeneration = 0
     private var scanning = false
     private var pendingShortcut: String? = null
@@ -285,9 +286,14 @@ class MainActivity : Activity() {
             else -> visibleSongs.map { "${it.title}\n${it.artist}" }
         }
         currentDisplaySize = lines.size
-        trackAdapter.clear()
-        trackAdapter.addAll(lines)
-        trackAdapter.notifyDataSetChanged()
+        if (displayedRows != lines) {
+            // Batch adapter mutations into one notification and avoid unchanged redraws.
+            trackAdapter.setNotifyOnChange(false)
+            trackAdapter.clear()
+            trackAdapter.addAll(lines)
+            trackAdapter.notifyDataSetChanged()
+            displayedRows = lines
+        }
         libraryView.text = "${source}  ·  $currentDisplaySize tracks / stations"
         if (::sourceView.isInitialized) sourceView.text = "${source.replace('_', ' ')} · ${currentDisplaySize} items"
         if (::sourceButton.isInitialized) sourceButton.text = "${source} ▾"
@@ -825,37 +831,46 @@ class MainActivity : Activity() {
     private fun refreshNowPlaying() {
         val c = controller
         val media = c?.currentMediaItem
-        titleView.text = media?.mediaMetadata?.title?.toString()?.takeIf { it.isNotBlank() }
-            ?: "Choose a track"
-        artistView.text = media?.mediaMetadata?.artist?.toString()?.takeIf { it.isNotBlank() }
-            ?: "Local audio • ExoPlayer"
+        titleView.setTextIfChanged(media?.mediaMetadata?.title?.toString()?.takeIf { it.isNotBlank() }
+            ?: "Choose a track")
+        artistView.setTextIfChanged(media?.mediaMetadata?.artist?.toString()?.takeIf { it.isNotBlank() }
+            ?: "Local audio • ExoPlayer")
         val pauseAction = c != null && TransportPolicy.action(media != null, c.playWhenReady,
             c.playbackState == Player.STATE_IDLE, c.playbackState == Player.STATE_ENDED) == TransportPolicy.Action.PAUSE
-        playButton.text = if (pauseAction) "Ⅱ" else "▶"
-        playButton.contentDescription = if (pauseAction) "Pause" else "Play"
-        playButton.isEnabled = media != null
+        playButton.setTextIfChanged(if (pauseAction) "Ⅱ" else "▶")
+        val description = if (pauseAction) "Pause" else "Play"
+        if (!android.text.TextUtils.equals(playButton.contentDescription, description)) {
+            playButton.contentDescription = description
+        }
+        if (playButton.isEnabled != (media != null)) playButton.isEnabled = media != null
         val duration = c?.duration ?: C.TIME_UNSET
         val current = c?.currentPosition?.coerceAtLeast(0L) ?: 0L
         if (!seeking) {
             val time = "${formatTime(current)}  /  ${formatTime(duration)}"
-            progressView.text = if (c?.playbackState == Player.STATE_BUFFERING) "Buffering · $time" else time
+            progressView.setTextIfChanged(if (c?.playbackState == Player.STATE_BUFFERING) "Buffering · $time" else time)
         }
         refreshLyricsIfNeeded()
         val lyricIndex = TimedLyrics.activeIndex(lyricLines, current)
-        lyricView.text = if (lyricIndex >= 0) "♫ ${lyricLines[lyricIndex].text}"
+        lyricView.setTextIfChanged(if (lyricIndex >= 0) "♫ ${lyricLines[lyricIndex].text}"
             else if (lyricLines.isNotEmpty()) "♫ Lyrics begin soon…"
-            else "♫ Lyrics: More → Lyrics → Import .lrc"
+            else "♫ Lyrics: More → Lyrics → Import .lrc")
         if (!seeking) {
             if (duration > 0L && duration != C.TIME_UNSET && c?.isCurrentMediaItemLive != true) {
-                seekBar.max = duration.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                seekBar.progress = current.coerceAtMost(seekBar.max.toLong()).toInt()
-                seekBar.isEnabled = true
+                val max = duration.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                val position = current.coerceAtMost(max.toLong()).toInt()
+                if (seekBar.max != max) seekBar.max = max
+                if (seekBar.progress != position) seekBar.progress = position
+                if (!seekBar.isEnabled) seekBar.isEnabled = true
             } else {
-                seekBar.progress = 0
-                seekBar.max = 100
-                seekBar.isEnabled = false
+                if (seekBar.progress != 0) seekBar.progress = 0
+                if (seekBar.max != 100) seekBar.max = 100
+                if (seekBar.isEnabled) seekBar.isEnabled = false
             }
         }
+    }
+
+    private fun TextView.setTextIfChanged(value: CharSequence) {
+        if (!android.text.TextUtils.equals(text, value)) text = value
     }
 
     private fun formatTime(ms: Long): String {
