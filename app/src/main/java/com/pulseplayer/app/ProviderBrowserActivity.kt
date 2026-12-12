@@ -47,6 +47,7 @@ class ProviderBrowserActivity : Activity() {
     private var fullCallback: WebChromeClient.CustomViewCallback? = null
     private var savedUiFlags = 0
     private var home = ""
+    private var diagnosticComponent = PulseComponent.YOUTUBE
     @Volatile private var privacyFilterEnabled = true
     private fun dp(value: Int) = (value * resources.displayMetrics.density + .5f).toInt()
 
@@ -69,6 +70,13 @@ class ProviderBrowserActivity : Activity() {
         super.onCreate(savedInstanceState)
         val provider = intent.getStringExtra(EXTRA_PROVIDER).orEmpty()
         home = providers[provider] ?: run { finish(); return }
+        diagnosticComponent = when (provider) {
+            "YouTube Music" -> PulseComponent.YOUTUBE_MUSIC
+            "Spotify" -> PulseComponent.SPOTIFY
+            "JOOX" -> PulseComponent.JOOX
+            else -> PulseComponent.YOUTUBE
+        }
+        PulseActivityLog.record(diagnosticComponent, PulseEvent.OPENED)
         if (provider == "YouTube") {
             val channel = intent.getStringExtra(EXTRA_CHANNEL)
             if (channel != null && EntertainmentCatalog.youtubeChannels.contains(channel)) home = channel
@@ -151,6 +159,17 @@ class ProviderBrowserActivity : Activity() {
                 override fun onHideCustomView() { exitFullscreen() }
             }
             webViewClient = object : WebViewClient() {
+                override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                    PulseActivityLog.record(diagnosticComponent, PulseEvent.PAGE_LOADING)
+                }
+                override fun onPageFinished(view: WebView, url: String?) {
+                    PulseActivityLog.record(diagnosticComponent, PulseEvent.PAGE_FINISHED)
+                }
+                override fun onReceivedSslError(view: WebView, handler: android.webkit.SslErrorHandler, error: android.net.http.SslError) {
+                    handler.cancel()
+                    PulseActivityLog.record(diagnosticComponent, PulseEvent.TLS_REJECTED)
+                    showStatus("Secure connection rejected by Android.")
+                }
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                     if (BrowserPolicy.blockTracker(request.url.host.orEmpty(), request.isForMainFrame, privacyFilterEnabled)) {
                         return WebResourceResponse("text/plain", "UTF-8",
@@ -169,7 +188,10 @@ class ProviderBrowserActivity : Activity() {
                 }
                 override fun onReceivedError(view: WebView, request: WebResourceRequest,
                     error: android.webkit.WebResourceError) {
-                    if (request.isForMainFrame) showStatus("Page unavailable. Open browser tools → External.")
+                    if (request.isForMainFrame) {
+                        PulseActivityLog.record(diagnosticComponent, PulseEvent.PAGE_ERROR)
+                        showStatus("Page unavailable. Open browser tools → External.")
+                    }
                 }
             }
         }
@@ -185,6 +207,7 @@ class ProviderBrowserActivity : Activity() {
             "Forward" to { if (browser.canGoForward()) browser.goForward() },
             "Home" to { browser.loadUrl(home) },
             "Reload" to { status.visibility = View.GONE; browser.reload() },
+            "Live activity" to { PulseLiveActivityDialog.show(this) },
             ("Privacy: " + if (privacyFilterEnabled) "ON" else "OFF") to {
                 privacyFilterEnabled = !privacyFilterEnabled
                 showStatus("Privacy preference changed; reload to apply.")
@@ -201,6 +224,7 @@ class ProviderBrowserActivity : Activity() {
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        PulseActivityLog.record(diagnosticComponent, PulseEvent.ROTATION)
         // Preserve the live Chromium instance and its HTML media state.
         if (::browser.isInitialized) browser.requestLayout()
         if (::shell.isInitialized) {
@@ -240,6 +264,7 @@ class ProviderBrowserActivity : Activity() {
     }
 
     override fun onDestroy() {
+        PulseActivityLog.record(diagnosticComponent, PulseEvent.CLOSED)
         exitFullscreen()
         if (::browser.isInitialized) {
             (browser.parent as? ViewGroup)?.removeView(browser)

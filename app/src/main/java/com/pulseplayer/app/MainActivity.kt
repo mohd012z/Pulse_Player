@@ -158,6 +158,7 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        PulseActivityLog.record(PulseActivityLog.page(page), PulseEvent.ACTIVE)
         connect()
         checkAudioPermissionAndScan()
         scanFolders()
@@ -991,7 +992,10 @@ class MainActivity : Activity() {
             }
             2 -> showMoreAction(MoreMenuContract.Action.CONNECTION)
             3 -> showMoreAction(MoreMenuContract.Action.POWER)
-            4 -> showMoreAction(MoreMenuContract.Action.INSPECT)
+            4 -> showPicker("Media diagnostics", arrayOf("Live activity", "Inspect media URL")) {
+                if (it == 0) PulseLiveActivityDialog.show(this)
+                else showMoreAction(MoreMenuContract.Action.INSPECT)
+            }
         }
     }
 
@@ -1231,6 +1235,7 @@ class MainActivity : Activity() {
             filterLibrary()
         }
         page = target
+        PulseActivityLog.record(PulseActivityLog.page(target), PulseEvent.ACTIVE)
         if (::contextualTools.isInitialized) {
             contextualTools.text = if (target == InfinityPage.RADIO) "Stations / add" else "Streaming"
         }

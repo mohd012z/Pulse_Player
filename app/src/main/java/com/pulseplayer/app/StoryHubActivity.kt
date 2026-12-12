@@ -34,6 +34,7 @@ class StoryHubActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        PulseActivityLog.record(PulseComponent.STORIES, PulseEvent.OPENED)
         window.statusBarColor = 0xFF10141F.toInt()
         window.navigationBarColor = 0xFF10141F.toInt()
         window.decorView.systemUiVisibility = 0
@@ -79,14 +80,17 @@ class StoryHubActivity : Activity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        // configChanges keeps this instance alive across rotation; re-render the current
-        // screen so programmatic layouts (video size, text spacing) adapt to new metrics.
-        when (currentScreen) {
-            "drama" -> showDrama()
-            "novel" -> activeNovel?.let { showNovel(it) } ?: showHub()
-            "player" -> playEpisode()
-            else -> showHub()
+        PulseActivityLog.record(PulseComponent.STORIES, PulseEvent.ROTATION)
+        // Keep the existing VideoView and media session rather than calling playEpisode().
+        activeVideo?.let { video ->
+            val width = resources.displayMetrics.widthPixels - dp(36)
+            video.layoutParams = video.layoutParams.apply {
+                height = (width * 9 / 16).coerceIn(dp(180), dp(if (isTelevision()) 540 else 400))
+            }
+            video.requestLayout()
         }
+        root.requestLayout()
+        root.requestApplyInsets()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -229,10 +233,13 @@ class StoryHubActivity : Activity() {
             if (activeVideo === video) {
                 episodeEffects.loadSettings(this, SmartAudioTuning.Content.DIALOGUE)
                 episodeEffects.attach(mediaPlayer.audioSessionId)
+                PulseActivityLog.record(PulseComponent.STORIES, PulseEvent.PLAYING)
                 video.start()
             }
         }
         video.setOnCompletionListener {
+            if (activeVideo !== video) return@setOnCompletionListener
+            PulseActivityLog.record(PulseComponent.STORIES, PulseEvent.ENDED)
             if (videoIndex + 1 < videos.size) {
                 videoIndex++
                 playEpisode()
@@ -310,6 +317,7 @@ class StoryHubActivity : Activity() {
     }
 
     override fun onDestroy() {
+        PulseActivityLog.record(PulseComponent.STORIES, PulseEvent.CLOSED)
         episodeEffects.release()
         activeVideo?.stopPlayback()
         activeVideo = null

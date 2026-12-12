@@ -22,7 +22,11 @@ internal object EntertainmentRouter {
     fun external(activity: Activity, url: String) {
         val uri = Uri.parse(url)
         if (uri.scheme != "https" || uri.host.isNullOrBlank() || uri.userInfo != null) return
+        PulseActivityLog.record(PulseComponent.EXTERNAL_APP, PulseEvent.HANDOFF_REQUESTED)
         runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)) }
-            .onFailure { Toast.makeText(activity, "No supported app or browser", Toast.LENGTH_SHORT).show() }
+            .onFailure {
+                PulseActivityLog.record(PulseComponent.EXTERNAL_APP, PulseEvent.HANDOFF_FAILED)
+                Toast.makeText(activity, "No supported app or browser", Toast.LENGTH_SHORT).show()
+            }
     }
 }

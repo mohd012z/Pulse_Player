@@ -66,6 +66,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        PulseActivityLog.record(PulseComponent.NATIVE_AUDIO, PulseEvent.OPENED)
         val attrs = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
@@ -87,7 +88,17 @@ class PlaybackService : MediaSessionService() {
                         effects.setContentKind(if (isRadio) SmartAudioTuning.Content.RADIO else SmartAudioTuning.Content.MUSIC)
                         persistState()
                     }
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        val event = when (playbackState) {
+                            Player.STATE_BUFFERING -> PulseEvent.BUFFERING
+                            Player.STATE_READY -> PulseEvent.READY
+                            Player.STATE_ENDED -> PulseEvent.ENDED
+                            else -> PulseEvent.IDLE
+                        }
+                        PulseActivityLog.record(PulseComponent.NATIVE_AUDIO, event)
+                    }
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        PulseActivityLog.record(PulseComponent.NATIVE_AUDIO, if (isPlaying) PulseEvent.PLAYING else PulseEvent.NOT_PLAYING)
                         persistState()
                         updateCheckpoint(isPlaying)
                     }
@@ -98,7 +109,8 @@ class PlaybackService : MediaSessionService() {
                             events.contains(Player.EVENT_PLAYBACK_PARAMETERS_CHANGED)) persistState()
                     }
                     override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                        Log.e("PulsePlayer", "Playback failed: ${error.errorCodeName}", error)
+                        PulseActivityLog.record(PulseComponent.NATIVE_AUDIO, PulseEvent.PLAYBACK_ERROR)
+                        Log.e("PulsePlayer", "Playback failed: ${error.errorCodeName}")
                         persistState()
                     }
                 })
@@ -272,6 +284,7 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onDestroy() {
+        PulseActivityLog.record(PulseComponent.NATIVE_AUDIO, PulseEvent.CLOSED)
         handler.removeCallbacks(checkpoint)
         sleepTask?.let(handler::removeCallbacks)
         sleepTask = null

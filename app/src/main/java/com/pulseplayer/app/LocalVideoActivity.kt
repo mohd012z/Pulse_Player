@@ -35,6 +35,7 @@ class LocalVideoActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        PulseActivityLog.record(PulseComponent.NATIVE_VIDEO, PulseEvent.OPENED)
         val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         layout.addView(TextView(this).apply {
             text = "Local video · separate player (music queue preserved)"
@@ -122,7 +123,20 @@ class LocalVideoActivity : Activity() {
             view?.player = it
             it.addListener(object : Player.Listener {
                 override fun onAudioSessionIdChanged(audioSessionId: Int) { effects.attach(audioSessionId) }
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                        val event = when (playbackState) {
+                            Player.STATE_BUFFERING -> PulseEvent.BUFFERING
+                            Player.STATE_READY -> PulseEvent.READY
+                            Player.STATE_ENDED -> PulseEvent.ENDED
+                            else -> PulseEvent.IDLE
+                        }
+                        PulseActivityLog.record(PulseComponent.NATIVE_VIDEO, event)
+                    }
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    PulseActivityLog.record(PulseComponent.NATIVE_VIDEO, if (isPlaying) PulseEvent.PLAYING else PulseEvent.NOT_PLAYING)
+                }
                 override fun onPlayerError(error: PlaybackException) {
+                    PulseActivityLog.record(PulseComponent.NATIVE_VIDEO, PulseEvent.PLAYBACK_ERROR)
                     Toast.makeText(this@LocalVideoActivity,
                         "Playback failed: ${error.errorCodeName}", Toast.LENGTH_LONG).show()
                 }
@@ -141,6 +155,7 @@ class LocalVideoActivity : Activity() {
         super.onStop()
     }
     override fun onDestroy() {
+        PulseActivityLog.record(PulseComponent.NATIVE_VIDEO, PulseEvent.CLOSED)
         view?.player = null
         effects.release()
         player?.release()
