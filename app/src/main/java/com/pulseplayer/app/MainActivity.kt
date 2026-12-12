@@ -87,6 +87,7 @@ class MainActivity : Activity() {
     private var customHigh = 0
     private val folderPrefs by lazy { getSharedPreferences("selected_folders", MODE_PRIVATE) }
     private var source = "DEVICE"
+    private lateinit var contextualTools: Button
     private var page = InfinityPage.MUSIC
     private var musicSource = "DEVICE"
     private var radioSource = "RADIO"
@@ -977,8 +978,22 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun showMoreMenu() = showPicker("Pulse Player · More", MoreMenuContract.labels()) { index ->
-        when (MoreMenuContract.actionAt(index)) {
+    private fun showMoreMenu() = showPicker("Settings & tools", arrayOf(
+        "Playback", "Audio & lyrics", "Connections", "Power saving", "Media diagnostics"
+    )) { index ->
+        when (index) {
+            0 -> showMoreAction(MoreMenuContract.Action.PLAYBACK)
+            1 -> showPicker("Audio & lyrics", arrayOf("Mixer / effects", "Lyrics / subtitles", "Live spectrum")) {
+                showMoreAction(listOf(MoreMenuContract.Action.AUDIO, MoreMenuContract.Action.LYRICS, MoreMenuContract.Action.SPECTRUM)[it])
+            }
+            2 -> showMoreAction(MoreMenuContract.Action.CONNECTION)
+            3 -> showMoreAction(MoreMenuContract.Action.POWER)
+            4 -> showMoreAction(MoreMenuContract.Action.INSPECT)
+        }
+    }
+
+    private fun showMoreAction(action: MoreMenuContract.Action) {
+        when (action) {
             MoreMenuContract.Action.IMPORT -> showPicker("Import music", arrayOf("Open audio file", "Import folder", "Remove saved folder permissions")) {
                 when (it) { 0 -> openFilePicker(); 1 -> openFolderPicker(); 2 -> clearFolders() }
             }
@@ -1019,7 +1034,6 @@ class MainActivity : Activity() {
             MoreMenuContract.Action.POWER -> showPowerSavingDialog()
             MoreMenuContract.Action.INSPECT -> Phase1InspectorDialog.show(this)
             MoreMenuContract.Action.STORY -> startActivity(Intent(this, StoryHubActivity::class.java))
-            null -> Unit
         }
     }
 
@@ -1028,10 +1042,8 @@ class MainActivity : Activity() {
     private fun showYtDownloadDialog() {
         val formats = YtDlpManager.FORMATS.toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle("YouTube / YouTube Music — download audio")
-            .setMessage("Audio only (no video). Works with watch, shorts, live and playlist links. " +
-                "Saved to Downloads/PulsePlayer. Use only on videos you have rights to.")
-            .setSingleChoiceItems(formats, 0) { dialog, which ->
+            .setTitle("Choose audio format · authorized media only")
+            .setItems(formats) { dialog, which ->
                 dialog.dismiss()
                 showYtUrlDialog(formats[which])
             }
@@ -1221,6 +1233,9 @@ class MainActivity : Activity() {
             filterLibrary()
         }
         page = target
+        if (::contextualTools.isInitialized) {
+            contextualTools.text = if (target == InfinityPage.RADIO) "Stations / add" else "Streaming"
+        }
         val active = panels.getValue(target)
         panels.values.distinct().forEach {
             it.animate().cancel()
@@ -1240,12 +1255,40 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun openYouTubeShortcut(query: String) {
+        startActivity(Intent(this, ProviderBrowserActivity::class.java).apply {
+            putExtra(ProviderBrowserActivity.EXTRA_PROVIDER, "YouTube")
+            putExtra(ProviderBrowserActivity.EXTRA_SEARCH, query)
+        })
+    }
+
+    private fun showStreaming() = showPicker("Music streaming", arrayOf(
+        "Spotify", "JOOX", "Apple Music", "SoundCloud", "Deezer"
+    )) { index ->
+        when (index) {
+            0 -> openProvider("Spotify")
+            1 -> openProvider("JOOX")
+            else -> openOfficialLink(listOf("https://music.apple.com/my/new", "https://soundcloud.com/", "https://www.deezer.com/")[index - 2])
+        }
+    }
+
+    private fun openOfficialLink(url: String) {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)) }
+            .onFailure { status("No supported browser or app") }
+    }
+
     private fun makeInfinityPanel(title: String, subtitle: String, actions: List<Pair<String, () -> Unit>>): View {
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(6), dp(12), dp(6), dp(12)) }
         content.addView(label(title, 22f, COLOR_ACCENT, true))
         content.addView(label(subtitle, 14f, COLOR_MUTED), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
-        actions.forEach { (name, action) ->
-            content.addView(button(name, action), LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(8) })
+        actions.chunked(2).forEach { items ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            items.forEachIndexed { index, (name, action) ->
+                row.addView(button(name, action).apply { textSize = 13f; maxLines = 2 },
+                    LinearLayout.LayoutParams(0, dp(54), 1f).apply { if (index > 0) marginStart = dp(6) })
+            }
+            if (items.size == 1) row.addView(View(this), LinearLayout.LayoutParams(0, dp(54), 1f).apply { marginStart = dp(6) })
+            content.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
         }
         return ScrollView(this).apply { isFillViewport = true; addView(content) }
     }
@@ -1274,7 +1317,7 @@ class MainActivity : Activity() {
         toolbar.addView(brand, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
             gravity = android.view.Gravity.CENTER_VERTICAL
         })
-        toolbar.addView(button("⋮ More") { showMoreMenu() }, LinearLayout.LayoutParams(dp(92), dp(44)))
+        toolbar.addView(button("⚙ Settings") { showMoreMenu() }, LinearLayout.LayoutParams(dp(100), dp(48)))
         root.addView(toolbar)
         pageIndicator = label("Music · 1/5 · Swipe ← / →", 12f, COLOR_ACCENT, true)
         root.addView(pageIndicator, LinearLayout.LayoutParams(-1, -2))
@@ -1293,17 +1336,11 @@ class MainActivity : Activity() {
         val primaryTabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         sourceButton = button("DEVICE ▾") { showPlaylistDialog() }
         primaryTabs.addView(sourceButton, LinearLayout.LayoutParams(0, dp(48), 1f))
-        primaryTabs.addView(button("♫ FX") { selectMixPreset() },
-            LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(6) })
+        contextualTools = button("Streaming") {
+            if (page == InfinityPage.RADIO) showMoreAction(MoreMenuContract.Action.RADIO) else showStreaming()
+        }
+        primaryTabs.addView(contextualTools, LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(6) })
         tabs.addView(primaryTabs)
-        val categoryTabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        categoryTabs.addView(button("♫ Music") { switchPlaylist("DEVICE") },
-            LinearLayout.LayoutParams(0, dp(48), 1f))
-        categoryTabs.addView(button("📻 Radio") { switchPlaylist("RADIO") },
-            LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(5) })
-        categoryTabs.addView(button("★ My Radio") { switchPlaylist("MY RADIO") },
-            LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(5) })
-        tabs.addView(categoryTabs, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         mediaPage.addView(tabs)
 
         sourceView = label("DEVICE · 0 items", 12f, COLOR_ACCENT, true)
@@ -1358,20 +1395,23 @@ class MainActivity : Activity() {
         panel(InfinityPage.VIDEO, makeInfinityPanel("Video", "Movies, local video and episodes", listOf(
             "Cinema / Movies" to { startActivity(Intent(this, CinemaActivity::class.java)) },
             "Local video / authorized URL" to { startActivity(Intent(this, LocalVideoActivity::class.java)) },
-            "ShortTV / Drama" to { startActivity(Intent(this, StoryHubActivity::class.java)) }
+            "ShortTV / Drama" to { startActivity(Intent(this, StoryHubActivity::class.java)) },
+            "RTM Klik / live TV" to { openOfficialLink("https://rtmklik.rtm.gov.my/") }
         )))
-        panel(InfinityPage.YOUTUBE, makeInfinityPanel("YouTube", "Official online music and video", listOf(
-            "YouTube" to { openProvider("YouTube") },
-            "YouTube Music" to { openProvider("YouTube Music") },
-            "Spotify" to { openProvider("Spotify") },
-            "JOOX" to { openProvider("JOOX") }
-        )))
+        panel(InfinityPage.YOUTUBE, makeInfinityPanel("YouTube", "Quick search · results from YouTube", listOf<Pair<String, () -> Unit>>(
+            "YouTube Home" to { openProvider("YouTube") },
+            "YouTube Music" to { openProvider("YouTube Music") }
+        ) + YouTubeShortcutCatalog.items.map { shortcut ->
+            shortcut.label to { openYouTubeShortcut(shortcut.query) }
+        }))
         panel(InfinityPage.LIBRARY, makeInfinityPanel("Library", "Your files, folders and stories", listOf(
             "Open audio file" to { openFilePicker() },
             "Import audio folder" to { openFolderPicker() },
             "Browse imported folders" to { switchPlaylist("FOLDERS") },
             "Novels / Stories" to { startActivity(Intent(this, StoryHubActivity::class.java)) },
-            "More tools" to { showMoreMenu() }
+            "Audio import / download" to { showYtDownloadDialog() },
+            "Remove folder access" to { clearFolders() },
+            "Share playing track" to { shareCurrentTrack() }
         )))
         statusView = label("Connecting…", 11f, COLOR_MUTED)
         statusView.maxLines = 2

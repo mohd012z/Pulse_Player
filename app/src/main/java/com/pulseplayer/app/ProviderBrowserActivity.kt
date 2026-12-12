@@ -27,6 +27,7 @@ import android.widget.HorizontalScrollView
 class ProviderBrowserActivity : Activity() {
     companion object {
         const val EXTRA_PROVIDER = "provider"
+        const val EXTRA_SEARCH = "youtube_search"
         private val providers = mapOf(
             "Spotify" to "https://open.spotify.com/",
             "JOOX" to "https://www.joox.com/",
@@ -61,6 +62,11 @@ class ProviderBrowserActivity : Activity() {
         super.onCreate(savedInstanceState)
         val provider = intent.getStringExtra(EXTRA_PROVIDER).orEmpty()
         home = providers[provider] ?: run { finish(); return }
+        if (provider == "YouTube") {
+            val query = intent.getStringExtra(EXTRA_SEARCH)?.trim()?.take(160).orEmpty()
+            if (query.isNotEmpty()) home = Uri.parse("https://www.youtube.com/results").buildUpon()
+                .appendQueryParameter("search_query", query).build().toString()
+        }
         window.statusBarColor = Color.rgb(16, 20, 31)
         window.navigationBarColor = Color.rgb(16, 20, 31)
 
