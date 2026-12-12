@@ -1279,15 +1279,7 @@ class MainActivity : Activity() {
         })
     }
 
-    private fun showStreaming() = showPicker("Music streaming", arrayOf(
-        "Spotify", "JOOX", "Apple Music", "SoundCloud", "Deezer"
-    )) { index ->
-        when (index) {
-            0 -> openProvider("Spotify")
-            1 -> openProvider("JOOX")
-            else -> openOfficialLink(listOf("https://music.apple.com/my/new", "https://soundcloud.com/", "https://www.deezer.com/")[index - 2])
-        }
-    }
+    private fun showStreaming() = StreamingDirectoryDialog.show(this, StreamingDirectory.musicCategories)
 
     private fun openOfficialLink(url: String) {
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)) }

@@ -21,7 +21,9 @@ internal object EntertainmentCatalog {
         Entry("ReelShort", "https://www.youtube.com/channel/UCTP044C5E93eiI0xFM6eVUQ", Route.YOUTUBE_CHANNEL, Group.ENGLISH),
         Entry("DramaBox official channel", "https://www.youtube.com/@dramaboxapp", Route.YOUTUBE_CHANNEL, Group.ENGLISH),
         Entry("English short drama search", "English vertical short drama official", Route.YOUTUBE_SEARCH, Group.ENGLISH),
-        Entry("ReelShort · catalog", "https://www.reelshort.com/", Route.EXTERNAL, Group.ENGLISH)
+        Entry("ReelShort · catalog", "https://www.reelshort.com/", Route.EXTERNAL, Group.ENGLISH),
+        Entry("NetShort · Malay catalog", "https://netshort.com/ms", Route.EXTERNAL, Group.MALAY),
+        Entry("GoodShort · catalog", "https://www.goodshort.com/dramas/playlets", Route.EXTERNAL, Group.ENGLISH)
     )
     val youtubeChannels = entries.filter { it.route == Route.YOUTUBE_CHANNEL }.map { it.target }.toSet()
     fun forGroup(group: Group) = entries.filter { it.group == group }

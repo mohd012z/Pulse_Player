@@ -128,33 +128,37 @@ class CinemaActivity : Activity() {
             }
         }
         when (selected) {
-            "Short Drama", "Novels" -> card("Open Pulse Stories") { startActivity(Intent(this, StoryHubActivity::class.java)) }
+            "Short Drama" -> {
+                card("Browse by language") { startActivity(Intent(this, StoryHubActivity::class.java)) }
+                card("Short drama platforms") { StreamingDirectoryDialog.showCategory(this, StreamingDirectory.Category.SHORT) }
+            }
+            "Novels" -> card("Open Pulse Stories") { startActivity(Intent(this, StoryHubActivity::class.java)) }
             "Movies" -> {
                 card("Public films · Internet Archive") { openArchive(ArchiveBrowserActivity.FILMS) }
-                external("iQIYI", "https://www.iq.com/?lang=ms_my")
-                external("Tonton", "https://stream.tonton.com.my/my/")
+                card("Movies & series streaming") { StreamingDirectoryDialog.showCategory(this, StreamingDirectory.Category.MOVIES) }
+                card("Asian drama streaming") { StreamingDirectoryDialog.showCategory(this, StreamingDirectory.Category.ASIAN) }
                 searchYouTube("Official movies", "official full movies legally available")
             }
             "Anime" -> {
                 card("Public animation · Internet Archive") { openArchive(ArchiveBrowserActivity.ANIMATION) }
+                card("Anime platforms") { StreamingDirectoryDialog.showCategory(this, StreamingDirectory.Category.ANIME) }
                 external("iQIYI", "https://www.iq.com/?lang=ms_my")
                 searchYouTube("Official anime", "anime official channel episodes")
             }
-            "TV Series", "Asian Drama" -> { group(EntertainmentCatalog.Group.MALAY); group(EntertainmentCatalog.Group.KOREAN); group(EntertainmentCatalog.Group.CHINESE) }
+            "TV Series", "Asian Drama" -> {
+                card("Asian streaming services") { StreamingDirectoryDialog.showCategory(this, StreamingDirectory.Category.ASIAN) }
+                group(EntertainmentCatalog.Group.MALAY); group(EntertainmentCatalog.Group.KOREAN); group(EntertainmentCatalog.Group.CHINESE)
+            }
             "Arabic" -> group(EntertainmentCatalog.Group.ARABIC)
             "English", "Western" -> group(EntertainmentCatalog.Group.ENGLISH)
             "Live TV", "Sports" -> {
-                external("RTM Klik", "https://rtmklik.rtm.gov.my/")
-                external("Tonton", "https://stream.tonton.com.my/my/")
+                card("Live TV & sports platforms") { StreamingDirectoryDialog.showCategory(this, StreamingDirectory.Category.LIVE) }
                 searchYouTube("Official live / highlights", "Malaysia official broadcaster live " + selected)
             }
             "Kids", "Education", "Music", "Games", "Fight Zone" -> searchYouTube("Browse official channels", selected + " official channels")
             else -> {
                 card("Local video / authorized stream URL") { startActivity(Intent(this, LocalVideoActivity::class.java)) }
-                external("Tonton · Malay drama", "https://stream.tonton.com.my/my/")
-                external("iQIYI · Asian drama", "https://www.iq.com/drama?lang=ms_my")
-                external("Viu · Malaysia catalog", "https://www.viu.com/ott/viuscene/trending/malaysia/")
-                external("ReelShort · vertical drama", "https://www.reelshort.com/")
+                card("Streaming platforms") { StreamingDirectoryDialog.show(this, StreamingDirectory.videoCategories) }
                 card("Public films · Internet Archive") { openArchive(ArchiveBrowserActivity.FILMS) }
                 card("Short Drama by language") { startActivity(Intent(this, StoryHubActivity::class.java)) }
             }
