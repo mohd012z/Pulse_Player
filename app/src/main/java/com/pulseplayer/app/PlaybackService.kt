@@ -83,8 +83,7 @@ class PlaybackService : MediaSessionService() {
                         effects.attach(audioSessionId)
                     }
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                        val isRadio = mediaItem?.liveConfiguration != null ||
-                            mediaItem?.mediaMetadata?.artist?.toString() == "Internet radio · Live"
+                        val isRadio = mediaItem?.mediaMetadata?.artist?.toString() == "Internet radio · Live"
                         effects.setContentKind(if (isRadio) SmartAudioTuning.Content.RADIO else SmartAudioTuning.Content.MUSIC)
                         persistState()
                     }

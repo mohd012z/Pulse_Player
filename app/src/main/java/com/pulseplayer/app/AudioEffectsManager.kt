@@ -36,13 +36,13 @@ class AudioEffectsManager {
     val hasEqualizer: Boolean get() = equalizer != null
     val hasBassBoost: Boolean get() = bassBoost != null
 
-    fun setContentKind(kind: SmartAudioTuning.Content) {
+    internal fun setContentKind(kind: SmartAudioTuning.Content) {
         if (kind == content) return
         content = kind
         if (preset == "Auto Enhance") setPreset(preset)
     }
 
-    fun loadSettings(context: android.content.Context, kind: SmartAudioTuning.Content) {
+    internal fun loadSettings(context: android.content.Context, kind: SmartAudioTuning.Content) {
         val prefs = context.getSharedPreferences("player_state", android.content.Context.MODE_PRIVATE)
         content = kind
         setCustom(prefs.getInt("custom_bass", 0), prefs.getInt("custom_mid", 0), prefs.getInt("custom_treble", 0))
