@@ -20,6 +20,8 @@ class SpectrumView(context: Context) : View(context) {
         if (sessionId <= 0) return false
         return try {
             val visualizer = Visualizer(sessionId)
+            // Keep ownership even if subsequent configuration fails.
+            effect = visualizer
             visualizer.captureSize = Visualizer.getCaptureSizeRange()[0].coerceAtLeast(128)
             visualizer.setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
                 override fun onWaveFormDataCapture(v: Visualizer?, data: ByteArray?, rate: Int) = Unit
@@ -33,12 +35,14 @@ class SpectrumView(context: Context) : View(context) {
                         next[i] = (hypot(re, im) / 110.0).toFloat().coerceIn(0.025f, 1f)
                     }
                     post {
-                        next.copyInto(levels)
-                        invalidate()
+                        // An already queued frame may outlive stop() or a session change.
+                        if (effect === visualizer) {
+                            next.copyInto(levels)
+                            invalidate()
+                        }
                     }
                 }
             }, minOf(12_000, Visualizer.getMaxCaptureRate()), false, true)
-            effect = visualizer
             visualizer.enabled = true
             true
         } catch (ex: Exception) {
