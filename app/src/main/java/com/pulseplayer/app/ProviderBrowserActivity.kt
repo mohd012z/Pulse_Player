@@ -1,12 +1,13 @@
 package com.pulseplayer.app
 
 import android.app.Activity
+import android.app.AlertDialog
+import android.widget.FrameLayout
+import android.widget.Toast
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -21,13 +22,13 @@ import android.webkit.WebSettings
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.HorizontalScrollView
 
 /** First-party navigation shell. Providers may require an external browser for sign-in/playback. */
 class ProviderBrowserActivity : Activity() {
     companion object {
         const val EXTRA_PROVIDER = "provider"
         const val EXTRA_SEARCH = "youtube_search"
+        const val EXTRA_CHANNEL = "public_youtube_channel"
         private val providers = mapOf(
             "Spotify" to "https://open.spotify.com/",
             "JOOX" to "https://www.joox.com/",
@@ -39,23 +40,29 @@ class ProviderBrowserActivity : Activity() {
     }
 
     private lateinit var browser: WebView
-    private lateinit var controls: LinearLayout
-    private lateinit var controlsContainer: HorizontalScrollView
     private lateinit var status: TextView
-    private lateinit var toggle: Button
-    private var controlsVisible = true
+    private lateinit var shell: FrameLayout
+    private lateinit var page: LinearLayout
+    private var fullView: View? = null
+    private var fullCallback: WebChromeClient.CustomViewCallback? = null
+    private var savedUiFlags = 0
     private var home = ""
-    private var privacyFilterEnabled = true
+    @Volatile private var privacyFilterEnabled = true
+    private fun dp(value: Int) = (value * resources.displayMetrics.density + .5f).toInt()
 
-    private val hideHandler = Handler(Looper.getMainLooper())
-    private val hideControls = Runnable {
-        controlsContainer.visibility = View.GONE
-        controlsVisible = false
-        toggle.text = "Show tools"
+    private fun showStatus(message: String) {
+        status.text = message
+        status.visibility = View.VISIBLE
     }
-    private fun scheduleAutoHide() {
-        hideHandler.removeCallbacks(hideControls)
-        if (controlsVisible) hideHandler.postDelayed(hideControls, 5000L)
+    private fun exitFullscreen() {
+        val view = fullView ?: return
+        fullView = null
+        shell.removeView(view)
+        page.visibility = View.VISIBLE
+        window.decorView.systemUiVisibility = savedUiFlags
+        val callback = fullCallback
+        fullCallback = null
+        callback?.onCustomViewHidden()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -63,6 +70,8 @@ class ProviderBrowserActivity : Activity() {
         val provider = intent.getStringExtra(EXTRA_PROVIDER).orEmpty()
         home = providers[provider] ?: run { finish(); return }
         if (provider == "YouTube") {
+            val channel = intent.getStringExtra(EXTRA_CHANNEL)
+            if (channel != null && EntertainmentCatalog.youtubeChannels.contains(channel)) home = channel
             val query = intent.getStringExtra(EXTRA_SEARCH)?.trim()?.take(160).orEmpty()
             if (query.isNotEmpty()) home = Uri.parse("https://www.youtube.com/results").buildUpon()
                 .appendQueryParameter("search_query", query).build().toString()
@@ -82,38 +91,42 @@ class ProviderBrowserActivity : Activity() {
             }
             insets
         }
+        page = root
+        shell = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        shell.addView(root, FrameLayout.LayoutParams(-1, -1))
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val title = TextView(this).apply {
-            text = provider
+        fun compactButton(label: String, description: String, click: () -> Unit) = Button(this).apply {
+            text = label
+            contentDescription = description
+            isAllCaps = false
             setTextColor(Color.WHITE)
             textSize = 17f
-            setPadding(16, 10, 8, 10)
+            minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
+            setPadding(0, 0, 0, 0)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xFF263746.toInt()); cornerRadius = dp(8).toFloat()
+            }
+            setOnClickListener { click() }
         }
-        header.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        toggle = Button(this).apply { text = "Hide tools" }
-        header.addView(toggle)
+        header.addView(compactButton("‹", "Back") { onBackPressed() }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        header.addView(TextView(this).apply {
+            text = provider
+            setTextColor(0xFF75E2C0.toInt())
+            textSize = 14f
+            setPadding(dp(8), 0, 0, 0)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(compactButton("⋮", "Browser tools") { showTools(provider) }, LinearLayout.LayoutParams(dp(48), dp(48)))
         root.addView(header)
-
         status = TextView(this).apply {
-            text = "Web player: some services require opening in their official app."
             setTextColor(Color.LTGRAY)
             textSize = 12f
-            setPadding(12, 4, 12, 6)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            visibility = View.GONE
         }
         root.addView(status)
-        if (provider == "Spotify") {
-            status.text = "Spotify playback may require the official app or a supported browser."
-            root.addView(Button(this).apply {
-                text = "Open in Spotify app / supported browser"
-                setOnClickListener {
-                    val current = Uri.parse(browser.url ?: home)
-                    openSpotify(current)
-                }
-            })
-        }
         browser = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -124,7 +137,19 @@ class ProviderBrowserActivity : Activity() {
             settings.javaScriptCanOpenWindowsAutomatically = false
             settings.setSupportMultipleWindows(false)
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
-            webChromeClient = WebChromeClient()
+            webChromeClient = object : WebChromeClient() {
+                override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+                    if (fullView != null) { callback.onCustomViewHidden(); return }
+                    savedUiFlags = window.decorView.systemUiVisibility
+                    fullView = view
+                    fullCallback = callback
+                    page.visibility = View.GONE
+                    shell.addView(view, FrameLayout.LayoutParams(-1, -1))
+                    window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or
+                        View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                }
+                override fun onHideCustomView() { exitFullscreen() }
+            }
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                     if (BrowserPolicy.blockTracker(request.url.host.orEmpty(), request.isForMainFrame, privacyFilterEnabled)) {
@@ -137,60 +162,47 @@ class ProviderBrowserActivity : Activity() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     val uri = request.url
                     if (!BrowserPolicy.allowWebNavigation(uri.scheme, uri.host)) {
-                        status.text = "Only HTTPS navigation is supported."
+                        showStatus("Only HTTPS navigation is supported.")
                         return true
                     }
                     return false
                 }
                 override fun onReceivedError(view: WebView, request: WebResourceRequest,
                     error: android.webkit.WebResourceError) {
-                    if (request.isForMainFrame) status.text = "Page unavailable. Try Open externally."
+                    if (request.isForMainFrame) showStatus("Page unavailable. Open browser tools → External.")
                 }
             }
         }
         root.addView(browser, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         ))
-        controls = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        fun button(label: String, weight: Float = 1f, action: () -> Unit) {
-            controls.addView(Button(this).apply {
-                text = label
-                textSize = 11f
-                setOnClickListener { action() }
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, weight))
-        }
-        button("Back") { if (browser.canGoBack()) browser.goBack() else finish() }
-        button("Forward") { if (browser.canGoForward()) browser.goForward() }
-        button("Home") { browser.loadUrl(home) }
-        button("Reload") { browser.reload() }
-        if (provider in setOf("YouTube", "YouTube Shorts", "Short Drama")) {
-            button("Shorts") { browser.loadUrl("https://www.youtube.com/shorts") }
-            button("Drama") { browser.loadUrl("https://www.youtube.com/results?search_query=short+drama") }
-        }
-        button("CC") { status.text = "Use the video player's CC control for available subtitles." }
-        button("Privacy") {
-            privacyFilterEnabled = !privacyFilterEnabled
-            status.text = if (privacyFilterEnabled) "Tracker filtering ON; reload to apply"
-                else "Tracker filtering OFF; reload to apply"
-        }
-        button("External", 1.3f) { openExternal(Uri.parse(browser.url ?: home)) }
-        controlsContainer = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(controls)
-        }
-        root.addView(controlsContainer)
-        toggle.setOnClickListener {
-            controlsVisible = !controlsVisible
-            controlsContainer.visibility = if (controlsVisible) View.VISIBLE else View.GONE
-            toggle.text = if (controlsVisible) "Hide tools" else "Show tools"
-            scheduleAutoHide()
-        }
-        setContentView(root)
+        setContentView(shell)
         if (savedInstanceState == null || browser.restoreState(savedInstanceState) == null) browser.loadUrl(home)
-        scheduleAutoHide()
+    }
+
+    private fun showTools(provider: String) {
+        val actions = mutableListOf<Pair<String, () -> Unit>>(
+            "Back" to { if (browser.canGoBack()) browser.goBack() else finish() },
+            "Forward" to { if (browser.canGoForward()) browser.goForward() },
+            "Home" to { browser.loadUrl(home) },
+            "Reload" to { status.visibility = View.GONE; browser.reload() },
+            "Subtitles" to { Toast.makeText(this, "Use the video player's CC control", Toast.LENGTH_SHORT).show() },
+            ("Privacy: " + if (privacyFilterEnabled) "ON" else "OFF") to {
+                privacyFilterEnabled = !privacyFilterEnabled
+                showStatus("Privacy preference changed; reload to apply.")
+            },
+            "External app / browser" to {
+                val uri = Uri.parse(browser.url ?: home)
+                if (provider == "Spotify") openSpotify(uri) else openExternal(uri)
+            }
+        )
+        if (provider in setOf("YouTube", "YouTube Shorts", "Short Drama")) {
+            actions.add("Shorts" to { browser.loadUrl("https://www.youtube.com/shorts") })
+            actions.add("Drama search" to { browser.loadUrl("https://www.youtube.com/results?search_query=short+drama") })
+        }
+        AlertDialog.Builder(this).setTitle("Browser tools").setItems(actions.map { it.first }.toTypedArray()) { _, index ->
+            actions[index].second()
+        }.setNegativeButton("Close", null).show()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -210,27 +222,17 @@ class ProviderBrowserActivity : Activity() {
     private fun openExternal(uri: Uri) {
         runCatching {
             startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
-        }.onFailure { status.text = "No browser available for this link." }
+        }.onFailure { showStatus("No browser available for this link.") }
     }
 
     @Deprecated("Use OnBackPressedDispatcher in a future AndroidX migration")
     override fun onBackPressed() {
-        if (::browser.isInitialized && browser.canGoBack()) browser.goBack() else super.onBackPressed()
-    }
-
-    override fun onPause() {
-        hideHandler.removeCallbacks(hideControls)
-        // Preserve the page and playback state; providers control whether background audio is allowed.
-        super.onPause()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        if (::controlsContainer.isInitialized) scheduleAutoHide()
+        if (fullView != null) exitFullscreen()
+        else if (::browser.isInitialized && browser.canGoBack()) browser.goBack() else super.onBackPressed()
     }
 
     override fun onDestroy() {
-        hideHandler.removeCallbacks(hideControls)
+        exitFullscreen()
         if (::browser.isInitialized) {
             (browser.parent as? ViewGroup)?.removeView(browser)
             browser.stopLoading()

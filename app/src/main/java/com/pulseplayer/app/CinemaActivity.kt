@@ -48,10 +48,17 @@ class CinemaActivity : Activity() {
             orientation = LinearLayout.VERTICAL; setBackgroundColor(bg)
             setPadding(dp(12),dp(12),dp(12),dp(12))
         }
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            root.setOnApplyWindowInsetsListener { view, insets ->
+                val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars())
+                view.setPadding(dp(12) + bars.left, dp(12) + bars.top, dp(12) + bars.right, dp(12) + bars.bottom)
+                insets
+            }
+        }
         val title = text("▶  PULSE CINEMA",if(tv()) 27f else 21f)
         root.addView(title)
         val search = EditText(this).apply {
-            hint = "Search Internet Archive"; setSingleLine(true)
+            hint = "Search movies / public collections"; setSingleLine(true)
             setTextColor(Color.WHITE); setHintTextColor(0xFFB6BCCB.toInt())
             setText(query); minHeight = dp(if(tv()) 60 else 48)
             setOnEditorActionListener { _, _, _ ->
@@ -94,58 +101,63 @@ class CinemaActivity : Activity() {
     }
     private fun render() {
         body.removeAllViews()
-        val hero = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14),dp(18),dp(14),dp(18))
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xFF48308A.toInt(),0xFF161C2B.toInt())).apply {
-                cornerRadius = dp(18).toFloat()
-            }
-        }
-        hero.addView(text("PULSE CINEMA",if(tv()) 34f else 26f))
-        hero.addView(text("Movies · Series · Anime · Short Drama · Novels",14f))
-        hero.addView(text("Online video sources · public film collections · short drama. Availability varies by provider.",13f))
-        hero.addView(button("▶ YouTube · official online video") {
-            openProvider("YouTube")
-        })
-        hero.addView(button("▶ YouTube Shorts · online") {
-            openProvider("YouTube Shorts")
-        })
-        hero.addView(button("▶ Online short drama search") {
-            openProvider("Short Drama")
-        })
-        hero.addView(button("▶ Play online video URL (MP4 / HLS / DASH)") {
-            startActivity(Intent(this,LocalVideoActivity::class.java))
-        })
-        body.addView(hero)
-        body.addView(text("Explore  •  $selected",19f))
-        val horizontal = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled=false }
-        val chips = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
-        PulseCatalogNavigation.visibleCategories().forEach { category ->
-            chips.addView(button(category.label) {
-                selected=category.label
-                render()
-            },LinearLayout.LayoutParams(dp(if(tv()) 170 else 122),dp(if(tv()) 66 else 52)).apply {
-                marginEnd=dp(6)
-            })
+        val categories = listOf("Explore", "Movies", "TV Series", "Anime", "Short Drama", "Live TV", "Sports", "Asian Drama", "Arabic", "English", "Kids", "Education", "Music", "Novels", "Western", "Games", "Fight Zone")
+        val horizontal = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        categories.forEach { name ->
+            chips.addView(button(name) { selected = name; render() }.apply {
+                if (name == selected) setTextColor(0xFF75E2C0.toInt())
+            }, LinearLayout.LayoutParams(dp(if(tv()) 150 else 112), dp(48)).apply { marginEnd = dp(5) })
         }
         horizontal.addView(chips)
         body.addView(horizontal)
-        listOf("Public films","Public animation","My Short Drama episodes").forEach { section ->
-            body.addView(text(section,if(tv()) 24f else 19f))
-            val rowScroll=HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled=false }
-            val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
-            val destination = when(section) {
-                "Public films" -> ArchiveBrowserActivity.FILMS
-                "Public animation" -> ArchiveBrowserActivity.ANIMATION
-                else -> ""
+        body.addView(text(if (selected == "Trending") "Explore" else selected, 20f))
+        body.addView(text("Official sources · availability and access vary", 12f))
+        fun card(title: String, click: () -> Unit) {
+            body.addView(button(title, click), LinearLayout.LayoutParams(-1, dp(if(tv()) 64 else 52)).apply { bottomMargin = dp(6) })
+        }
+        fun external(title: String, url: String) = card(title + " · app/web") { EntertainmentRouter.external(this, url) }
+        fun searchYouTube(title: String, query: String) = card(title + " · YouTube") {
+            startActivity(Intent(this, ProviderBrowserActivity::class.java)
+                .putExtra(ProviderBrowserActivity.EXTRA_PROVIDER, "YouTube")
+                .putExtra(ProviderBrowserActivity.EXTRA_SEARCH, query))
+        }
+        fun group(group: EntertainmentCatalog.Group) {
+            EntertainmentCatalog.forGroup(group).forEach { entry ->
+                card(entry.title) { EntertainmentRouter.open(this, entry) }
             }
-            row.addView(button(if (destination.isNotEmpty()) "Browse and play on Internet Archive" else "Open my episodes") {
-                if (destination.isNotEmpty()) openArchive(destination)
-                else startActivity(Intent(this,StoryHubActivity::class.java))
-            },LinearLayout.LayoutParams(dp(if(tv()) 430 else 280),dp(if(tv()) 100 else 76)))
-            rowScroll.addView(row)
-            body.addView(rowScroll)
+        }
+        when (selected) {
+            "Short Drama", "Novels" -> card("Open Pulse Stories") { startActivity(Intent(this, StoryHubActivity::class.java)) }
+            "Movies" -> {
+                card("Public films · Internet Archive") { openArchive(ArchiveBrowserActivity.FILMS) }
+                external("iQIYI", "https://www.iq.com/?lang=ms_my")
+                external("Tonton", "https://stream.tonton.com.my/my/")
+                searchYouTube("Official movies", "official full movies legally available")
+            }
+            "Anime" -> {
+                card("Public animation · Internet Archive") { openArchive(ArchiveBrowserActivity.ANIMATION) }
+                external("iQIYI", "https://www.iq.com/?lang=ms_my")
+                searchYouTube("Official anime", "anime official channel episodes")
+            }
+            "TV Series", "Asian Drama" -> { group(EntertainmentCatalog.Group.MALAY); group(EntertainmentCatalog.Group.KOREAN); group(EntertainmentCatalog.Group.CHINESE) }
+            "Arabic" -> group(EntertainmentCatalog.Group.ARABIC)
+            "English", "Western" -> group(EntertainmentCatalog.Group.ENGLISH)
+            "Live TV", "Sports" -> {
+                external("RTM Klik", "https://rtmklik.rtm.gov.my/")
+                external("Tonton", "https://stream.tonton.com.my/my/")
+                searchYouTube("Official live / highlights", "Malaysia official broadcaster live " + selected)
+            }
+            "Kids", "Education", "Music", "Games", "Fight Zone" -> searchYouTube("Browse official channels", selected + " official channels")
+            else -> {
+                card("Local video / authorized stream URL") { startActivity(Intent(this, LocalVideoActivity::class.java)) }
+                external("Tonton · Malay drama", "https://stream.tonton.com.my/my/")
+                external("iQIYI · Asian drama", "https://www.iq.com/drama?lang=ms_my")
+                external("Viu · Malaysia catalog", "https://www.viu.com/ott/viuscene/trending/malaysia/")
+                external("ReelShort · vertical drama", "https://www.reelshort.com/")
+                card("Public films · Internet Archive") { openArchive(ArchiveBrowserActivity.FILMS) }
+                card("Short Drama by language") { startActivity(Intent(this, StoryHubActivity::class.java)) }
+            }
         }
     }
     private fun openArchive(url: String) {

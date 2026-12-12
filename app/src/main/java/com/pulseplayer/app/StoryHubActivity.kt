@@ -27,6 +27,7 @@ class StoryHubActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var content: LinearLayout
     private var currentScreen = "hub"
+    private var language = EntertainmentCatalog.Group.CHINESE
     private var activeNovel: Uri? = null
     private var activeVideo: VideoView? = null
 
@@ -60,6 +61,7 @@ class StoryHubActivity : Activity() {
     private fun restoreState(saved: Bundle?): Boolean {
         if (saved == null || !saved.containsKey("story_screen")) return false
         val screen = saved.getString("story_screen") ?: "hub"
+        language = EntertainmentCatalog.Group.entries.firstOrNull { it.name == saved.getString("story_language") } ?: EntertainmentCatalog.Group.CHINESE
         saved.getStringArray("story_videos")?.forEach { s ->
             runCatching { Uri.parse(s) }.getOrNull()?.let { if (!videos.contains(it)) videos.add(it) }
         }
@@ -94,6 +96,7 @@ class StoryHubActivity : Activity() {
             Array(videos.size) { videos[it].toString() })
         outState.putInt("story_index", videoIndex)
         outState.putString("story_screen", currentScreen)
+        outState.putString("story_language", language.name)
         outState.putString("story_novel", activeNovel?.toString())
         super.onSaveInstanceState(outState)
     }
@@ -103,6 +106,10 @@ class StoryHubActivity : Activity() {
         Button(this).apply {
             text = label
             isAllCaps = false
+            setTextColor(-1)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xFF263746.toInt()); cornerRadius = dp(10).toFloat()
+            }
             minHeight = dp(if (isTelevision()) 64 else 50)
             maxLines = 2
             isFocusable = true
@@ -128,16 +135,42 @@ class StoryHubActivity : Activity() {
 
     private fun showHub() {
         currentScreen = "hub"
-        header("Pulse · Stories")
-        content.addView(action("🎬  Short Drama · My episodes") { showDrama() })
-        content.addView(action("📖  Novel · My bookshelf") { importNovel() })
-        content.addView(action("⚙  Content rating settings") { showRatingSettings() })
-        content.addView(action("ℹ  Content & privacy") {
+        header("Pulse · Short Drama")
+        content.addView(TextView(this).apply {
+            text = "Browse by language · official sources"
+            setTextColor(0xFFB6C3CD.toInt())
+            textSize = 14f
+        })
+        EntertainmentCatalog.Group.entries.chunked(2).forEach { groups ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            groups.forEach { group ->
+                row.addView(action(group.title) { language = group; showHub() }.apply {
+                    if (group == language) setTextColor(0xFF75E2C0.toInt())
+                }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
+            }
+            if (groups.size == 1) row.addView(android.view.View(this), LinearLayout.LayoutParams(0, dp(50), 1f))
+            content.addView(row)
+        }
+        content.addView(TextView(this).apply {
+            text = language.title + " · Watch online"
+            setTextColor(0xFF75E2C0.toInt()); textSize = 18f; setPadding(0, dp(14), 0, dp(6))
+        })
+        EntertainmentCatalog.forGroup(language).forEach { entry ->
+            val tag = if (entry.route == EntertainmentCatalog.Route.EXTERNAL) " · app/web" else " · YouTube"
+            content.addView(action(entry.title + tag) { EntertainmentRouter.open(this, entry) },
+                LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(6) })
+        }
+        content.addView(TextView(this).apply {
+            text = "Your library"; setTextColor(0xFF75E2C0.toInt()); textSize = 18f; setPadding(0, dp(14), 0, dp(6))
+        })
+        content.addView(action("My episodes · ${videos.size}") { showDrama() })
+        content.addView(action("Novel · Open local book") { importNovel() })
+        content.addView(action("Content rating preferences") { showRatingSettings() })
+        content.addView(action("Content & privacy") {
             AlertDialog.Builder(this).setTitle("Your content")
-                .setMessage("Import videos and TXT books that you own or are authorized to use. Files stay on your device. No MovieBox credentials, private APIs, or hidden streaming endpoints are used.")
+                .setMessage("Public provider links may require sign-in or a subscription. Ratings are preferences for Pulse; provider content is not automatically filtered. Local videos and TXT books stay on your device.")
                 .setPositiveButton("OK", null).show()
         })
-        content.getChildAt(1)?.requestFocus()
     }
 
     private fun showRatingSettings() {
