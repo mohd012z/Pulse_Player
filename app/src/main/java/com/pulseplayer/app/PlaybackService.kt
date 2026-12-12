@@ -49,20 +49,19 @@ class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private var sleepTask: Runnable? = null
     private var sleepUntilMillis: Long = 0L
+    private var restoringState = true
 
     private val checkpoint = object : Runnable {
         override fun run() {
-            // A paused player has no advancing position; transitions and pause events
-            // already persist state. Avoid needless periodic preference writes.
-            if (::player.isInitialized && player.isPlaying) persistState()
-            handler.postDelayed(this, checkpointIntervalMillis())
+            if (!::player.isInitialized || !player.isPlaying) return
+            persistState()
+            handler.postDelayed(this, 15_000L)
         }
     }
 
-    private fun checkpointIntervalMillis(): Long {
-        // Preserve the original 15-second recovery window during active playback.
-        // Paused/idle playback needs only a lightweight timer check.
-        return if (::player.isInitialized && player.isPlaying) 15_000L else 60_000L
+    private fun updateCheckpoint(isPlaying: Boolean) {
+        handler.removeCallbacks(checkpoint)
+        if (isPlaying) handler.postDelayed(checkpoint, 15_000L)
     }
 
     override fun onCreate() {
@@ -95,6 +94,7 @@ class PlaybackService : MediaSessionService() {
                     }
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         persistState()
+                        updateCheckpoint(isPlaying)
                     }
                     override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                         Log.e("PulsePlayer", "Playback failed: ${error.errorCodeName}", error)
@@ -102,7 +102,12 @@ class PlaybackService : MediaSessionService() {
                     }
                 })
             }
-        restoreState()
+        try {
+            restoreState()
+        } finally {
+            restoringState = false
+        }
+        updateCheckpoint(player.isPlaying)
         val openApp = PendingIntent.getActivity(
             this,
             0,
@@ -113,7 +118,6 @@ class PlaybackService : MediaSessionService() {
             .setSessionActivity(openApp)
             .setCallback(sessionCallback)
             .build()
-        handler.postDelayed(checkpoint, 15_000L)
     }
 
     private val sessionCallback = object : MediaSession.Callback {
@@ -229,7 +233,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun persistState() {
-        if (!::player.isInitialized) return
+        if (restoringState || !::player.isInitialized) return
         val item = player.currentMediaItem
         val uri = item?.localConfiguration?.uri?.toString()
         preferences.edit()
@@ -249,6 +253,7 @@ class PlaybackService : MediaSessionService() {
         player.setPlaybackParameters(
             PlaybackParameters(preferences.getFloat("speed", 1f).coerceIn(0.5f, 2f))
         )
+        val position = preferences.getLong("position", 0L).coerceAtLeast(0L)
         val stored = preferences.getString("uri", null) ?: return
         val uri = runCatching { Uri.parse(stored) }.getOrNull() ?: return
         val metadata = MediaMetadata.Builder()
@@ -257,7 +262,7 @@ class PlaybackService : MediaSessionService() {
             .build()
         val item = MediaItem.Builder().setUri(uri).setMediaMetadata(metadata).build()
         player.setMediaItem(item)
-        player.seekTo(preferences.getLong("position", 0L).coerceAtLeast(0L))
+        player.seekTo(position)
         // Do not prepare on restart: remote radio URIs otherwise initiate network requests.
         player.pause() // Explicit user action prepares and starts the saved item.
     }
