@@ -538,7 +538,7 @@ class MainActivity : Activity() {
         lyricsTrackId = id
         lyricLines = emptyList()
         if (!::lyricView.isInitialized) return
-        lyricView.text = "♫ Lyrics: choose More → Lyrics → Import .lrc"
+        lyricView.text = "♫ Lyrics: choose Settings → Audio & lyrics → Import .lrc"
         if (id == null) return
         val saved = lyricsPrefs.getString(lyricKey(id), null) ?: return
         parseLyricsAsync(id, Uri.parse(saved))
@@ -844,6 +844,10 @@ class MainActivity : Activity() {
             playButton.contentDescription = description
         }
         if (playButton.isEnabled != (media != null)) playButton.isEnabled = media != null
+        val mediaVisibility = if (media == null) View.GONE else View.VISIBLE
+        if (seekBar.visibility != mediaVisibility) seekBar.visibility = mediaVisibility
+        if (progressView.visibility != mediaVisibility) progressView.visibility = mediaVisibility
+        if (lyricView.visibility != mediaVisibility) lyricView.visibility = mediaVisibility
         val duration = c?.duration ?: C.TIME_UNSET
         val current = c?.currentPosition?.coerceAtLeast(0L) ?: 0L
         if (!seeking) {
@@ -854,7 +858,7 @@ class MainActivity : Activity() {
         val lyricIndex = TimedLyrics.activeIndex(lyricLines, current)
         lyricView.setTextIfChanged(if (lyricIndex >= 0) "♫ ${lyricLines[lyricIndex].text}"
             else if (lyricLines.isNotEmpty()) "♫ Lyrics begin soon…"
-            else "♫ Lyrics: More → Lyrics → Import .lrc")
+            else "♫ Lyrics: Settings → Audio & lyrics → Import .lrc")
         if (!seeking) {
             if (duration > 0L && duration != C.TIME_UNSET && c?.isCurrentMediaItemLive != true) {
                 val max = duration.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
@@ -965,16 +969,15 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun showPlaylistDialog() = showPicker(
-        "Choose playlist / source",
-        arrayOf("Device MP3 library", "Imported folders", "Malaysia radio", "All radio stations", "Next playlist and play")
-    ) { index ->
-        when (index) {
-            0 -> switchPlaylist("DEVICE")
-            1 -> switchPlaylist("FOLDERS")
-            2 -> switchPlaylist("MY RADIO")
-            3 -> switchPlaylist("RADIO")
-            4 -> rotatePlaylist()
+    private fun showPlaylistDialog() {
+        if (page == InfinityPage.RADIO) {
+            showPicker("Radio source", arrayOf("Malaysia stations", "All stations")) {
+                switchPlaylist(if (it == 0) "MY RADIO" else "RADIO")
+            }
+        } else {
+            showPicker("Music source", arrayOf("Device music", "Imported folders")) {
+                switchPlaylist(if (it == 0) "DEVICE" else "FOLDERS")
+            }
         }
     }
 
@@ -1001,20 +1004,17 @@ class MainActivity : Activity() {
                 openProvider(arrayOf("YouTube", "YouTube Music", "JOOX", "Spotify")[it])
             }
             MoreMenuContract.Action.YOUTUBE -> showYtDownloadDialog()
-            MoreMenuContract.Action.RADIO -> showPicker("Malaysia radio", arrayOf(
-                "Play Malaysia radio list", "Auto-discover MY stations & save", "All saved radio", "Add HTTPS stream",
-                "RTM official radio (stations)", "BFM 89.9 official player",
-                "ERA official player", "MY FM official player"
+            MoreMenuContract.Action.RADIO -> showPicker("Radio tools", arrayOf(
+                "Discover Malaysia stations", "Add HTTPS stream",
+                "RTM official radio", "BFM 89.9 official player", "ERA official player", "MY FM official player"
             )) {
                 when (it) {
-                    0 -> switchPlaylist("MY RADIO")
-                    1 -> discoverMalaysiaRadio()
-                    2 -> switchPlaylist("RADIO")
-                    3 -> addRadioDialog()
-                    4 -> openProvider("RTM Radio Malaysia")
-                    5 -> openProvider("BFM 89.9")
-                    6 -> openProvider("ERA Malaysia")
-                    7 -> openProvider("MY FM")
+                    0 -> discoverMalaysiaRadio()
+                    1 -> addRadioDialog()
+                    2 -> openProvider("RTM Radio Malaysia")
+                    3 -> openProvider("BFM 89.9")
+                    4 -> openProvider("ERA Malaysia")
+                    5 -> openProvider("MY FM")
                 }
             }
             MoreMenuContract.Action.AUDIO -> showAudioMenu()
@@ -1183,7 +1183,7 @@ class MainActivity : Activity() {
     }
 
     private fun showPlaybackMenu() = showPicker("Playback options", arrayOf(
-        "Toggle shuffle", "Cycle repeat", "Change speed", "Sleep timer", "Seek back 10s", "Seek forward 10s"
+        "Toggle shuffle", "Cycle repeat", "Change speed", "Sleep timer", "Seek back 10s", "Seek forward 10s", "Next playlist and play"
     )) {
         val c = controller
         when (it) {
@@ -1215,6 +1215,7 @@ class MainActivity : Activity() {
             }
             4 -> seekRelative(-10_000L)
             5 -> seekRelative(10_000L)
+            6 -> rotatePlaylist()
         }
     }
 
@@ -1253,6 +1254,20 @@ class MainActivity : Activity() {
             active.translationX = incoming
             active.animate().translationX(0f).setDuration(180L).start()
         }
+    }
+
+    private fun showYouTubeSearch() {
+        val input = EditText(this).apply { hint = "Search videos or music"; setSingleLine(true) }
+        val dialog = AlertDialog.Builder(this).setTitle("Search YouTube").setView(input)
+            .setPositiveButton("Search", null).setNegativeButton("Cancel", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val query = input.text.toString().trim()
+                if (query.isEmpty()) input.error = "Enter a search term"
+                else { dialog.dismiss(); openYouTubeShortcut(query) }
+            }
+        }
+        dialog.show()
     }
 
     private fun openYouTubeShortcut(query: String) {
@@ -1400,7 +1415,8 @@ class MainActivity : Activity() {
         )))
         panel(InfinityPage.YOUTUBE, makeInfinityPanel("YouTube", "Quick search · results from YouTube", listOf<Pair<String, () -> Unit>>(
             "YouTube Home" to { openProvider("YouTube") },
-            "YouTube Music" to { openProvider("YouTube Music") }
+            "YouTube Music" to { openProvider("YouTube Music") },
+            "Search YouTube" to { showYouTubeSearch() }
         ) + YouTubeShortcutCatalog.items.map { shortcut ->
             shortcut.label to { openYouTubeShortcut(shortcut.query) }
         }))
@@ -1409,14 +1425,14 @@ class MainActivity : Activity() {
             "Import audio folder" to { openFolderPicker() },
             "Browse imported folders" to { switchPlaylist("FOLDERS") },
             "Novels / Stories" to { startActivity(Intent(this, StoryHubActivity::class.java)) },
-            "Audio import / download" to { showYtDownloadDialog() },
+            "Authorized audio downloads" to { showYtDownloadDialog() },
             "Remove folder access" to { clearFolders() },
             "Share playing track" to { shareCurrentTrack() }
         )))
         statusView = label("Connecting…", 11f, COLOR_MUTED)
         statusView.maxLines = 2
         root.addView(statusView, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
-        lyricView = label("♫ Lyrics: More → Lyrics → Import .lrc", 12f, COLOR_ACCENT)
+        lyricView = label("♫ Lyrics: Settings → Audio & lyrics → Import .lrc", 12f, COLOR_ACCENT)
         lyricView.isSingleLine = true
         lyricView.ellipsize = android.text.TextUtils.TruncateAt.MARQUEE
         lyricView.isSelected = true
