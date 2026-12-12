@@ -21,6 +21,7 @@ import androidx.media3.ui.PlayerView
 /** Separate video session: never replaces PlaybackService's music queue or EQ session. */
 class LocalVideoActivity : Activity() {
     private var player: ExoPlayer? = null
+    private val effects = AudioEffectsManager()
     private var view: PlayerView? = null
     private val requestVideo = 8122
     private var playingUri: Uri? = null
@@ -112,17 +113,21 @@ class LocalVideoActivity : Activity() {
         playingUri = uri
         playingMime = mimeType
         view?.player = null
+        effects.release()
         player?.release()
+        effects.loadSettings(this, SmartAudioTuning.Content.DIALOGUE)
         player = ExoPlayer.Builder(this).setHandleAudioBecomingNoisy(true).build().also {
             it.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
                 .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             view?.player = it
             it.addListener(object : Player.Listener {
+                override fun onAudioSessionIdChanged(audioSessionId: Int) { effects.attach(audioSessionId) }
                 override fun onPlayerError(error: PlaybackException) {
                     Toast.makeText(this@LocalVideoActivity,
                         "Playback failed: ${error.errorCodeName}", Toast.LENGTH_LONG).show()
                 }
             })
+            effects.attach(it.audioSessionId)
             it.setMediaItem(MediaItem.Builder().setUri(uri).apply { if (mimeType != null) setMimeType(mimeType) }.build())
             it.prepare()
             if (startPositionMs > 0L) it.seekTo(startPositionMs)
@@ -137,6 +142,7 @@ class LocalVideoActivity : Activity() {
     }
     override fun onDestroy() {
         view?.player = null
+        effects.release()
         player?.release()
         player = null
         super.onDestroy()

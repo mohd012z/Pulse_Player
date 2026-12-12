@@ -30,6 +30,7 @@ class StoryHubActivity : Activity() {
     private var language = EntertainmentCatalog.Group.CHINESE
     private var activeNovel: Uri? = null
     private var activeVideo: VideoView? = null
+    private val episodeEffects = AudioEffectsManager()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -121,6 +122,7 @@ class StoryHubActivity : Activity() {
             .currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
 
     private fun header(title: String) {
+        episodeEffects.release()
         activeVideo?.stopPlayback()
         activeVideo = null
         content.removeAllViews()
@@ -223,7 +225,13 @@ class StoryHubActivity : Activity() {
         content.addView(video, LinearLayout.LayoutParams(-1, videoHeight))
         video.setVideoURI(uri)
         video.setMediaController(android.widget.MediaController(this).apply { setAnchorView(video) })
-        video.setOnPreparedListener { video.start() }
+        video.setOnPreparedListener { mediaPlayer ->
+            if (activeVideo === video) {
+                episodeEffects.loadSettings(this, SmartAudioTuning.Content.DIALOGUE)
+                episodeEffects.attach(mediaPlayer.audioSessionId)
+                video.start()
+            }
+        }
         video.setOnCompletionListener {
             if (videoIndex + 1 < videos.size) {
                 videoIndex++
@@ -299,6 +307,13 @@ class StoryHubActivity : Activity() {
                 this, "Document access may expire after restart", android.widget.Toast.LENGTH_SHORT
             ).show()
         }
+    }
+
+    override fun onDestroy() {
+        episodeEffects.release()
+        activeVideo?.stopPlayback()
+        activeVideo = null
+        super.onDestroy()
     }
 
     override fun onPause() {

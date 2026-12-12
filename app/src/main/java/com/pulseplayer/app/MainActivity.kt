@@ -909,7 +909,7 @@ class MainActivity : Activity() {
             if (!ok) return@customCommand
             val eq = result.getBoolean(PlaybackService.ARG_EQ_SUPPORTED)
             val bass = result.getBoolean(PlaybackService.ARG_BASS_SUPPORTED)
-            val preset = result.getString(PlaybackService.ARG_PRESET, "Flat")
+            val preset = result.getString(PlaybackService.ARG_PRESET, "Auto Enhance")
             val strength = result.getInt(PlaybackService.ARG_BASS, 0)
             bassStrength = strength
             customLow = result.getInt(PlaybackService.ARG_CUSTOM_BASS, 0)
@@ -1146,17 +1146,14 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun showAudioMenu() = showPicker("Sound · local and radio only", arrayOf(
-        "Choose EQ preset", "Custom 3-band equalizer", "Bass strength", "Noise Softening (EQ only)", "Android system sound settings"
+    private fun showAudioMenu() = showPicker("Pulse Smart Audio · native playback", arrayOf(
+        "Choose EQ preset (Auto Enhance / Flat / others)", "Custom 3-band equalizer", "Manual bass strength", "Android system sound settings"
     )) {
         when (it) {
             0 -> selectMixPreset()
             1 -> showCustomEqualizer()
             2 -> showBassDialog()
-            3 -> customCommand(PlaybackService.CMD_SET_PRESET, Bundle().apply {
-                putString(PlaybackService.ARG_PRESET, "Noise Softening")
-            }) { _, ok -> status(if (ok) "Noise Softening EQ applied; this is not AI restoration" else "EQ unavailable") }
-            4 -> openSystemSettings(Settings.ACTION_SOUND_SETTINGS)
+            3 -> openSystemSettings(Settings.ACTION_SOUND_SETTINGS)
         }
     }
 
@@ -1167,7 +1164,7 @@ class MainActivity : Activity() {
         }
         AlertDialog.Builder(this)
             .setTitle("Bass boost · device dependent")
-            .setMessage("0 = disabled. Keep a moderate listening level to avoid clipping.")
+            .setMessage("0 = disabled. Auto Enhance disables extra bass boost; choose a manual EQ preset to use it. Keep a moderate listening level.")
             .setView(slider)
             .setPositiveButton("Apply") { _, _ ->
                 val level = slider.progress

@@ -70,14 +70,7 @@ class PlaybackService : MediaSessionService() {
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
-        effects.setPreset(preferences.getString("preset", "Flat") ?: "Flat")
-        effects.setCustom(
-            preferences.getInt("custom_bass", 0),
-            preferences.getInt("custom_mid", 0),
-            preferences.getInt("custom_treble", 0)
-        )
-        effects.setPreset(preferences.getString("preset", "Flat") ?: "Flat")
-        effects.setBass(preferences.getInt("bass", 0))
+        effects.loadSettings(this, SmartAudioTuning.Content.MUSIC)
         player = ExoPlayer.Builder(this)
             .setHandleAudioBecomingNoisy(true)
             // Keep CPU/Wi-Fi available while network audio is actively playing.
@@ -90,6 +83,9 @@ class PlaybackService : MediaSessionService() {
                         effects.attach(audioSessionId)
                     }
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                        val isRadio = mediaItem?.liveConfiguration != null ||
+                            mediaItem?.mediaMetadata?.artist?.toString() == "Internet radio · Live"
+                        effects.setContentKind(if (isRadio) SmartAudioTuning.Content.RADIO else SmartAudioTuning.Content.MUSIC)
                         persistState()
                     }
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -113,6 +109,7 @@ class PlaybackService : MediaSessionService() {
         } finally {
             restoringState = false
         }
+        effects.attach(player.audioSessionId)
         updateCheckpoint(player.isPlaying)
         val openApp = PendingIntent.getActivity(
             this,

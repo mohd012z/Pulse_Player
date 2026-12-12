@@ -182,11 +182,9 @@ class ProviderBrowserActivity : Activity() {
 
     private fun showTools(provider: String) {
         val actions = mutableListOf<Pair<String, () -> Unit>>(
-            "Back" to { if (browser.canGoBack()) browser.goBack() else finish() },
             "Forward" to { if (browser.canGoForward()) browser.goForward() },
             "Home" to { browser.loadUrl(home) },
             "Reload" to { status.visibility = View.GONE; browser.reload() },
-            "Subtitles" to { Toast.makeText(this, "Use the video player's CC control", Toast.LENGTH_SHORT).show() },
             ("Privacy: " + if (privacyFilterEnabled) "ON" else "OFF") to {
                 privacyFilterEnabled = !privacyFilterEnabled
                 showStatus("Privacy preference changed; reload to apply.")
@@ -196,13 +194,23 @@ class ProviderBrowserActivity : Activity() {
                 if (provider == "Spotify") openSpotify(uri) else openExternal(uri)
             }
         )
-        if (provider in setOf("YouTube", "YouTube Shorts", "Short Drama")) {
-            actions.add("Shorts" to { browser.loadUrl("https://www.youtube.com/shorts") })
-            actions.add("Drama search" to { browser.loadUrl("https://www.youtube.com/results?search_query=short+drama") })
-        }
         AlertDialog.Builder(this).setTitle("Browser tools").setItems(actions.map { it.first }.toTypedArray()) { _, index ->
             actions[index].second()
         }.setNegativeButton("Close", null).show()
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Preserve the live Chromium instance and its HTML media state.
+        if (::browser.isInitialized) browser.requestLayout()
+        if (::shell.isInitialized) {
+            shell.requestLayout()
+            shell.requestApplyInsets()
+        }
+        if (fullView != null) {
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
