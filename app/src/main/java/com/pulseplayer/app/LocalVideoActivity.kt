@@ -1,6 +1,12 @@
 package com.pulseplayer.app
 
 import android.app.Activity
+import android.app.AlertDialog
+import android.app.PictureInPictureParams
+import android.content.res.Configuration
+import android.content.pm.PackageManager
+import android.util.Rational
+import android.view.View
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -26,6 +32,9 @@ class LocalVideoActivity : Activity() {
     private val requestVideo = 8122
     private var playingUri: Uri? = null
     private var playingMime: String? = null
+    private lateinit var controls: LinearLayout
+    private lateinit var floatingButton: Button
+    private lateinit var sourceButton: Button
 
     companion object {
         private const val EXTRA_URI = "movie_uri"
@@ -37,11 +46,13 @@ class LocalVideoActivity : Activity() {
         super.onCreate(savedInstanceState)
         PulseActivityLog.record(PulseComponent.NATIVE_VIDEO, PulseEvent.OPENED)
         val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        layout.addView(TextView(this).apply {
+        controls = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        layout.addView(controls)
+        controls.addView(TextView(this).apply {
             text = "Local video · separate player (music queue preserved)"
             textSize = 17f
         })
-        layout.addView(Button(this).apply {
+        controls.addView(Button(this).apply {
             text = "Choose a video"
             setOnClickListener {
                 startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -54,8 +65,8 @@ class LocalVideoActivity : Activity() {
             hint = "Paste authorized HTTPS video URL (.mp4 / .m3u8 / .mpd)"
             setSingleLine(true)
         }
-        layout.addView(urlInput)
-        layout.addView(Button(this).apply {
+        controls.addView(urlInput)
+        controls.addView(Button(this).apply {
             text = "Play online URL"
             setOnClickListener {
                 val url = urlInput.text.toString().trim()
@@ -73,10 +84,76 @@ class LocalVideoActivity : Activity() {
                 }
             }
         })
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        floatingButton = Button(this).apply {
+            text = "Float video"
+            isAllCaps = false
+            isEnabled = false
+            setOnClickListener { enterFloatingPlayer() }
+        }
+        sourceButton = Button(this).apply {
+            text = "Playing source"
+            isAllCaps = false
+            isEnabled = false
+            setOnClickListener { showPlayingSource() }
+        }
+        actions.addView(floatingButton, LinearLayout.LayoutParams(0, -2, 1f))
+        actions.addView(sourceButton, LinearLayout.LayoutParams(0, -2, 1f))
+        controls.addView(actions)
         view = PlayerView(this).apply { useController = true }
         layout.addView(view, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(layout)
         restorePlayingMovie(savedInstanceState)
+        updateFloatingControls(isInPictureInPictureMode)
+    }
+
+    private fun updateFloatingControls(inPip: Boolean) {
+        if (!::controls.isInitialized) return
+        controls.visibility = if (inPip) View.GONE else View.VISIBLE
+        view?.useController = !inPip
+        if (inPip) view?.hideController()
+        floatingButton.isEnabled = FloatingPlaybackPolicy.canFloat(
+            packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE),
+            player?.isPlaying == true, playingUri != null)
+        sourceButton.isEnabled = playingUri != null
+    }
+
+    private fun enterFloatingPlayer() {
+        val supported = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+        if (!FloatingPlaybackPolicy.canFloat(supported, player?.isPlaying == true, playingUri != null)) {
+            Toast.makeText(this, "Start a video first. Floating mode requires device support.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val size = player?.videoSize
+        val ratio = FloatingPlaybackPolicy.aspectRatio(size?.width ?: 0, size?.height ?: 0)
+        val params = PictureInPictureParams.Builder().setAspectRatio(Rational(ratio.first, ratio.second)).build()
+        val entered = runCatching { enterPictureInPictureMode(params) }.getOrDefault(false)
+        if (!entered) Toast.makeText(this, "Picture-in-Picture unavailable. Check Android app settings.", Toast.LENGTH_LONG).show()
+    }
+
+    override fun onPictureInPictureModeChanged(inPip: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(inPip, newConfig)
+        updateFloatingControls(inPip)
+    }
+
+    private fun showPlayingSource() {
+        val uri = playingUri ?: return
+        val publicLink = FloatingPlaybackPolicy.publicDirectLink(uri.toString())
+        val builder = AlertDialog.Builder(this).setTitle("Playing source")
+            .setMessage(publicLink ?: if (uri.scheme == "content")
+                "Local file · use Android file picker to manage your copy."
+            else "Source is not an unsigned public direct-file link. Use the original provider or file source.")
+            .setNegativeButton("Close", null)
+        if (publicLink != null) {
+            builder.setPositiveButton("Open source") { _, _ ->
+                EntertainmentRouter.external(this, publicLink)
+            }
+            builder.setNeutralButton("Copy link") { _, _ ->
+                val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Public media source", publicLink))
+            }
+        }
+        builder.show()
     }
 
     private fun restorePlayingMovie(savedInstanceState: Bundle?) {
@@ -134,6 +211,7 @@ class LocalVideoActivity : Activity() {
                     }
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     PulseActivityLog.record(PulseComponent.NATIVE_VIDEO, if (isPlaying) PulseEvent.PLAYING else PulseEvent.NOT_PLAYING)
+                    updateFloatingControls(isInPictureInPictureMode)
                 }
                 override fun onPlayerError(error: PlaybackException) {
                     PulseActivityLog.record(PulseComponent.NATIVE_VIDEO, PulseEvent.PLAYBACK_ERROR)
@@ -147,11 +225,12 @@ class LocalVideoActivity : Activity() {
             if (startPositionMs > 0L) it.seekTo(startPositionMs)
             it.playWhenReady = true
         }
+        updateFloatingControls(isInPictureInPictureMode)
     }
     override fun onStop() {
         // Pause only when the user leaves the video screen — not during rotation,
         // where the activity briefly passes through STOP while staying visible.
-        if (!isChangingConfigurations()) player?.pause()
+        if (FloatingPlaybackPolicy.pauseOnStop(isChangingConfigurations, isInPictureInPictureMode)) player?.pause()
         super.onStop()
     }
     override fun onDestroy() {
