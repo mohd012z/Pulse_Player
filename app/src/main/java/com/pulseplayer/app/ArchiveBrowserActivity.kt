@@ -16,6 +16,7 @@ class ArchiveBrowserActivity : Activity() {
     private lateinit var browser: WebView
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        PulseActivityLog.record(PulseComponent.ARCHIVE, PulseEvent.OPENED)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.BLACK)
@@ -30,8 +31,22 @@ class ArchiveBrowserActivity : Activity() {
             settings.domStorageEnabled = true
             settings.allowFileAccess = false
             settings.allowContentAccess = false
+            settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
             settings.javaScriptCanOpenWindowsAutomatically = false
             webViewClient = object : WebViewClient() {
+                override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                    PulseActivityLog.record(PulseComponent.ARCHIVE, PulseEvent.PAGE_LOADING)
+                }
+                override fun onPageFinished(view: WebView, url: String?) {
+                    PulseActivityLog.record(PulseComponent.ARCHIVE, PulseEvent.PAGE_FINISHED)
+                }
+                override fun onReceivedSslError(view: WebView, handler: android.webkit.SslErrorHandler, error: android.net.http.SslError) {
+                    handler.cancel()
+                    PulseActivityLog.record(PulseComponent.ARCHIVE, PulseEvent.TLS_REJECTED)
+                }
+                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
+                    if (request.isForMainFrame) PulseActivityLog.record(PulseComponent.ARCHIVE, PulseEvent.PAGE_ERROR)
+                }
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     val uri = request.url
                     val host = uri.host?.lowercase() ?: return true
@@ -61,7 +76,12 @@ class ArchiveBrowserActivity : Activity() {
         if (browser.canGoBack()) browser.goBack() else super.onBackPressed()
     }
     override fun onDestroy() {
-        browser.destroy()
+        PulseActivityLog.record(PulseComponent.ARCHIVE, PulseEvent.CLOSED)
+        if (::browser.isInitialized) {
+            (browser.parent as? android.view.ViewGroup)?.removeView(browser)
+            browser.stopLoading()
+            browser.destroy()
+        }
         super.onDestroy()
     }
     companion object {

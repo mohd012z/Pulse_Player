@@ -43,47 +43,48 @@ class CinemaActivity : Activity() {
     }
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
-        selected = savedInstanceState?.getString("category") ?: "Trending"
+        selected = savedInstanceState?.getString("category") ?: "Explore"
+        query = savedInstanceState?.getString("query").orEmpty()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setBackgroundColor(bg)
             setPadding(dp(12),dp(12),dp(12),dp(12))
         }
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            root.setOnApplyWindowInsetsListener { view, insets ->
+                val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars())
+                view.setPadding(dp(12) + bars.left, dp(12) + bars.top, dp(12) + bars.right, dp(12) + bars.bottom)
+                insets
+            }
+        }
         val title = text("▶  PULSE CINEMA",if(tv()) 27f else 21f)
-        root.addView(title)
+        val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        heading.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
+        heading.addView(button("Ratings") { showSettings() }, LinearLayout.LayoutParams(dp(88), dp(48)))
+        root.addView(heading)
         val search = EditText(this).apply {
-            hint = "Search Internet Archive"; setSingleLine(true)
+            hint = "Search movie / TV title"; setSingleLine(true)
             setTextColor(Color.WHITE); setHintTextColor(0xFFB6BCCB.toInt())
             setText(query); minHeight = dp(if(tv()) 60 else 48)
             setOnEditorActionListener { _, _, _ ->
                 query = text.toString().trim()
-                showLocalSearch(query)
+                showSearchOptions(query)
                 true
             }
         }
-        root.addView(search)
+        val searchRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        searchRow.addView(search, LinearLayout.LayoutParams(0, -2, 1f))
+        searchRow.addView(button("Search") { query = search.text.toString().trim(); showSearchOptions(query) }, LinearLayout.LayoutParams(dp(80), dp(48)))
+        root.addView(searchRow)
         val scroller = ScrollView(this).apply { isFillViewport = true }
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroller.addView(body)
         root.addView(scroller,LinearLayout.LayoutParams(-1,0,1f))
-        val nav = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("Movies","ShortTV","Ratings").forEach { label ->
-            nav.addView(button(label) {
-                when(label) {
-                    "ShortTV" -> startActivity(Intent(this,StoryHubActivity::class.java))
-                    "Ratings" -> showSettings()
-                    "Movies" -> { selected = "Movies"; render() }
-                    else -> { selected = "Trending"; render() }
-                }
-            },LinearLayout.LayoutParams(0,dp(if(tv()) 64 else 52),1f).apply {
-                marginStart=dp(2); marginEnd=dp(2)
-            })
-        }
-        root.addView(nav)
         setContentView(root)
         render()
     }
     override fun onSaveInstanceState(outState:Bundle) {
         outState.putString("category",selected)
+        outState.putString("query",query)
         super.onSaveInstanceState(outState)
     }
     private fun openProvider(provider: String) {
@@ -94,60 +95,114 @@ class CinemaActivity : Activity() {
     }
     private fun render() {
         body.removeAllViews()
-        val hero = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14),dp(18),dp(14),dp(18))
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xFF48308A.toInt(),0xFF161C2B.toInt())).apply {
-                cornerRadius = dp(18).toFloat()
-            }
-        }
-        hero.addView(text("PULSE CINEMA",if(tv()) 34f else 26f))
-        hero.addView(text("Movies · Series · Anime · Short Drama · Novels",14f))
-        hero.addView(text("Online video sources · public film collections · short drama. Availability varies by provider.",13f))
-        hero.addView(button("▶ YouTube · official online video") {
-            openProvider("YouTube")
-        })
-        hero.addView(button("▶ YouTube Shorts · online") {
-            openProvider("YouTube Shorts")
-        })
-        hero.addView(button("▶ Online short drama search") {
-            openProvider("Short Drama")
-        })
-        hero.addView(button("▶ Play online video URL (MP4 / HLS / DASH)") {
-            startActivity(Intent(this,LocalVideoActivity::class.java))
-        })
-        body.addView(hero)
-        body.addView(text("Explore  •  $selected",19f))
-        val horizontal = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled=false }
-        val chips = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
-        PulseCatalogNavigation.visibleCategories().forEach { category ->
-            chips.addView(button(category.label) {
-                selected=category.label
-                render()
-            },LinearLayout.LayoutParams(dp(if(tv()) 170 else 122),dp(if(tv()) 66 else 52)).apply {
-                marginEnd=dp(6)
-            })
+        val categories = listOf("Explore", "Movies", "TV Series", "Anime", "Short Drama", "Live TV", "Sports", "Asian Drama", "Arabic", "English", "Kids", "Education", "Music", "Novels", "Western", "Games", "Fight Zone")
+        val horizontal = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        categories.forEach { name ->
+            chips.addView(button(name) { selected = name; render() }.apply {
+                if (name == selected) setTextColor(0xFF75E2C0.toInt())
+            }, LinearLayout.LayoutParams(dp(if(tv()) 150 else 112), dp(48)).apply { marginEnd = dp(5) })
         }
         horizontal.addView(chips)
         body.addView(horizontal)
-        listOf("Public films","Public animation","My Short Drama episodes").forEach { section ->
-            body.addView(text(section,if(tv()) 24f else 19f))
-            val rowScroll=HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled=false }
-            val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
-            val destination = when(section) {
-                "Public films" -> ArchiveBrowserActivity.FILMS
-                "Public animation" -> ArchiveBrowserActivity.ANIMATION
-                else -> ""
+        body.addView(text(if (selected == "Trending") "Explore" else selected, 20f))
+        body.addView(text("Official sources · availability and access vary", 12f))
+        val compact = AdaptiveUiPolicy.compact(resources.configuration.screenWidthDp, resources.configuration.screenHeightDp, tv())
+        val columns = if (compact) 3 else 2
+        var currentRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        body.addView(currentRow)
+        fun card(title: String, click: () -> Unit) {
+            if (currentRow.childCount >= columns) {
+                currentRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                body.addView(currentRow)
             }
-            row.addView(button(if (destination.isNotEmpty()) "Browse and play on Internet Archive" else "Open my episodes") {
-                if (destination.isNotEmpty()) openArchive(destination)
-                else startActivity(Intent(this,StoryHubActivity::class.java))
-            },LinearLayout.LayoutParams(dp(if(tv()) 430 else 280),dp(if(tv()) 100 else 76)))
-            rowScroll.addView(row)
-            body.addView(rowScroll)
+            currentRow.addView(button(title, click).apply { maxLines = 2 }, LinearLayout.LayoutParams(0, dp(if(tv()) 64 else 52), 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
         }
+        fun external(title: String, url: String) = card(title + " · app/web") { EntertainmentRouter.external(this, url) }
+        fun searchYouTube(title: String, query: String) = card(title + " · YouTube") {
+            startActivity(Intent(this, ProviderBrowserActivity::class.java)
+                .putExtra(ProviderBrowserActivity.EXTRA_PROVIDER, "YouTube")
+                .putExtra(ProviderBrowserActivity.EXTRA_SEARCH, query))
+        }
+        fun group(group: EntertainmentCatalog.Group) {
+            EntertainmentCatalog.forGroup(group).forEach { entry ->
+                card(entry.title) { EntertainmentRouter.open(this, entry) }
+            }
+        }
+        when (selected) {
+            "Short Drama" -> {
+                card("Browse by language") { startActivity(Intent(this, StoryHubActivity::class.java)) }
+                card("Short drama platforms") { StreamingDirectoryDialog.showCategory(this, StreamingDirectory.Category.SHORT) }
+            }
+            "Novels" -> card("Open Pulse Stories") { startActivity(Intent(this, StoryHubActivity::class.java)) }
+            "Movies" -> {
+                card("Where to watch · Malaysia") { EntertainmentRouter.external(this, "https://www.justwatch.com/my/movies") }
+                card("Free / ad-supported movies") { EntertainmentRouter.external(this, "https://www.justwatch.com/my/movies?monetization_types=ads%2Cfree") }
+                card("Public movies · WikiFlix") { openProvider("WikiFlix") }
+                card("Classic film collections") { showPublicFilmSources() }
+                card("Movies & series streaming") { StreamingDirectoryDialog.showCategory(this, StreamingDirectory.Category.MOVIES) }
+                card("Asian drama streaming") { StreamingDirectoryDialog.showCategory(this, StreamingDirectory.Category.ASIAN) }
+                searchYouTube("Official movies", "official full movies legally available")
+            }
+            "Anime" -> {
+                card("Public animation · Internet Archive") { openArchive(ArchiveBrowserActivity.ANIMATION) }
+                card("Anime platforms") { StreamingDirectoryDialog.showCategory(this, StreamingDirectory.Category.ANIME) }
+                external("iQIYI", "https://www.iq.com/?lang=ms_my")
+                searchYouTube("Official anime", "anime official channel episodes")
+            }
+            "TV Series", "Asian Drama" -> {
+                card("Where to watch TV series") { EntertainmentRouter.external(this, "https://www.justwatch.com/my/tv-shows") }
+                card("Asian streaming services") { StreamingDirectoryDialog.showCategory(this, StreamingDirectory.Category.ASIAN) }
+                group(EntertainmentCatalog.Group.MALAY); group(EntertainmentCatalog.Group.KOREAN); group(EntertainmentCatalog.Group.CHINESE)
+            }
+            "Arabic" -> {
+                external("TV5MONDEplus · Arabic films", "https://www.tv5mondeplus.com/ar/films")
+                external("MBC Shahid · Arabic movies", "https://shahid.mbc.net/")
+                group(EntertainmentCatalog.Group.ARABIC)
+            }
+            "English", "Western" -> group(EntertainmentCatalog.Group.ENGLISH)
+            "Live TV", "Sports" -> {
+                card("Live TV & sports platforms") { StreamingDirectoryDialog.showCategory(this, StreamingDirectory.Category.LIVE) }
+                card("My IPTV · import M3U") { startActivity(Intent(this, LocalVideoActivity::class.java)) }
+                searchYouTube("Official live / highlights", "Malaysia official broadcaster live " + selected)
+            }
+            "Kids", "Education", "Music", "Games", "Fight Zone" -> searchYouTube("Browse official channels", selected + " official channels")
+            else -> {
+                card("Find movies & TV · Malaysia") { EntertainmentRouter.external(this, "https://www.justwatch.com/my") }
+                card("Free / ad-supported movies") { EntertainmentRouter.external(this, "https://www.justwatch.com/my/movies?monetization_types=ads%2Cfree") }
+                card("Search movie / TV metadata") { PublicCatalogDialog.choose(this, listOf(PublicCatalogPolicy.Source.MOVIES, PublicCatalogPolicy.Source.SERIES)) }
+                card("Local video / authorized stream URL") { startActivity(Intent(this, LocalVideoActivity::class.java)) }
+                card("Streaming platforms") { StreamingDirectoryDialog.show(this, StreamingDirectory.videoCategories) }
+                card("Public movies · WikiFlix") { openProvider("WikiFlix") }
+                card("Classic film collections") { showPublicFilmSources() }
+                card("Short Drama by language") { startActivity(Intent(this, StoryHubActivity::class.java)) }
+            }
+        }
+        while (currentRow.childCount < columns) currentRow.addView(android.view.View(this), LinearLayout.LayoutParams(0, 1, 1f))
     }
+    private fun showSearchOptions(value: String) {
+        val term = PublicCatalogPolicy.query(value) ?: return
+        AlertDialog.Builder(this).setTitle("Find: " + term).setItems(arrayOf("Movie metadata", "TV series metadata", "Public collections", "Where to watch in Malaysia")) { _, index ->
+            when(index) {
+                0 -> PublicCatalogDialog.choose(this, listOf(PublicCatalogPolicy.Source.MOVIES), term)
+                1 -> PublicCatalogDialog.choose(this, listOf(PublicCatalogPolicy.Source.SERIES), term)
+                2 -> showLocalSearch(term)
+                3 -> EntertainmentRouter.external(this, "https://www.justwatch.com/my")
+            }
+        }.setNegativeButton("Close", null).show()
+    }
+    private fun showPublicFilmSources() {
+        val names = arrayOf("WikiFlix · public-domain / openly licensed films", "National Screening Room · Library of Congress", "Wikimedia Commons · public-domain film videos", "Internet Archive · classic collections")
+        AlertDialog.Builder(this).setTitle("Public cinema sources").setItems(names) { _, index ->
+            when(index) {
+                0 -> openProvider("WikiFlix")
+                1 -> EntertainmentRouter.external(this, "https://www.loc.gov/collections/national-screening-room/")
+                2 -> EntertainmentRouter.external(this, "https://commons.wikimedia.org/wiki/Category:Videos_of_films_in_the_public_domain")
+                3 -> openArchive(ArchiveBrowserActivity.FILMS)
+            }
+        }.setNegativeButton("Close", null).show()
+    }
+
     private fun openArchive(url: String) {
         startActivity(Intent(this, ArchiveBrowserActivity::class.java)
             .putExtra(ArchiveBrowserActivity.EXTRA_URL, url))

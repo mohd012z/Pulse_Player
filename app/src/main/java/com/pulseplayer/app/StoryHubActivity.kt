@@ -27,11 +27,14 @@ class StoryHubActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var content: LinearLayout
     private var currentScreen = "hub"
+    private var language = EntertainmentCatalog.Group.CHINESE
     private var activeNovel: Uri? = null
     private var activeVideo: VideoView? = null
+    private val episodeEffects = AudioEffectsManager()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        PulseActivityLog.record(PulseComponent.STORIES, PulseEvent.OPENED)
         window.statusBarColor = 0xFF10141F.toInt()
         window.navigationBarColor = 0xFF10141F.toInt()
         window.decorView.systemUiVisibility = 0
@@ -60,6 +63,7 @@ class StoryHubActivity : Activity() {
     private fun restoreState(saved: Bundle?): Boolean {
         if (saved == null || !saved.containsKey("story_screen")) return false
         val screen = saved.getString("story_screen") ?: "hub"
+        language = EntertainmentCatalog.Group.entries.firstOrNull { it.name == saved.getString("story_language") } ?: EntertainmentCatalog.Group.CHINESE
         saved.getStringArray("story_videos")?.forEach { s ->
             runCatching { Uri.parse(s) }.getOrNull()?.let { if (!videos.contains(it)) videos.add(it) }
         }
@@ -76,14 +80,17 @@ class StoryHubActivity : Activity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        // configChanges keeps this instance alive across rotation; re-render the current
-        // screen so programmatic layouts (video size, text spacing) adapt to new metrics.
-        when (currentScreen) {
-            "drama" -> showDrama()
-            "novel" -> activeNovel?.let { showNovel(it) } ?: showHub()
-            "player" -> playEpisode()
-            else -> showHub()
+        PulseActivityLog.record(PulseComponent.STORIES, PulseEvent.ROTATION)
+        // Keep the existing VideoView and media session rather than calling playEpisode().
+        activeVideo?.let { video ->
+            val width = resources.displayMetrics.widthPixels - dp(36)
+            video.layoutParams = video.layoutParams.apply {
+                height = (width * 9 / 16).coerceIn(dp(180), dp(if (isTelevision()) 540 else 400))
+            }
+            video.requestLayout()
         }
+        root.requestLayout()
+        root.requestApplyInsets()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -94,6 +101,7 @@ class StoryHubActivity : Activity() {
             Array(videos.size) { videos[it].toString() })
         outState.putInt("story_index", videoIndex)
         outState.putString("story_screen", currentScreen)
+        outState.putString("story_language", language.name)
         outState.putString("story_novel", activeNovel?.toString())
         super.onSaveInstanceState(outState)
     }
@@ -103,6 +111,10 @@ class StoryHubActivity : Activity() {
         Button(this).apply {
             text = label
             isAllCaps = false
+            setTextColor(-1)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xFF263746.toInt()); cornerRadius = dp(10).toFloat()
+            }
             minHeight = dp(if (isTelevision()) 64 else 50)
             maxLines = 2
             isFocusable = true
@@ -114,6 +126,7 @@ class StoryHubActivity : Activity() {
             .currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
 
     private fun header(title: String) {
+        episodeEffects.release()
         activeVideo?.stopPlayback()
         activeVideo = null
         content.removeAllViews()
@@ -128,16 +141,42 @@ class StoryHubActivity : Activity() {
 
     private fun showHub() {
         currentScreen = "hub"
-        header("Pulse · Stories")
-        content.addView(action("🎬  Short Drama · My episodes") { showDrama() })
-        content.addView(action("📖  Novel · My bookshelf") { importNovel() })
-        content.addView(action("⚙  Content rating settings") { showRatingSettings() })
-        content.addView(action("ℹ  Content & privacy") {
+        header("Pulse · Short Drama")
+        content.addView(TextView(this).apply {
+            text = "Browse by language · official sources"
+            setTextColor(0xFFB6C3CD.toInt())
+            textSize = 14f
+        })
+        EntertainmentCatalog.Group.entries.chunked(2).forEach { groups ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            groups.forEach { group ->
+                row.addView(action(group.title) { language = group; showHub() }.apply {
+                    if (group == language) setTextColor(0xFF75E2C0.toInt())
+                }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
+            }
+            if (groups.size == 1) row.addView(android.view.View(this), LinearLayout.LayoutParams(0, dp(50), 1f))
+            content.addView(row)
+        }
+        content.addView(TextView(this).apply {
+            text = language.title + " · Watch online"
+            setTextColor(0xFF75E2C0.toInt()); textSize = 18f; setPadding(0, dp(14), 0, dp(6))
+        })
+        EntertainmentCatalog.forGroup(language).forEach { entry ->
+            val tag = if (entry.route == EntertainmentCatalog.Route.EXTERNAL) " · app/web" else " · YouTube"
+            content.addView(action(entry.title + tag) { EntertainmentRouter.open(this, entry) },
+                LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(6) })
+        }
+        content.addView(TextView(this).apply {
+            text = "Your library"; setTextColor(0xFF75E2C0.toInt()); textSize = 18f; setPadding(0, dp(14), 0, dp(6))
+        })
+        content.addView(action("My episodes · ${videos.size}") { showDrama() })
+        content.addView(action("Novel · Open local book") { importNovel() })
+        content.addView(action("Content rating preferences") { showRatingSettings() })
+        content.addView(action("Content & privacy") {
             AlertDialog.Builder(this).setTitle("Your content")
-                .setMessage("Import videos and TXT books that you own or are authorized to use. Files stay on your device. No MovieBox credentials, private APIs, or hidden streaming endpoints are used.")
+                .setMessage("Public provider links may require sign-in or a subscription. Ratings are preferences for Pulse; provider content is not automatically filtered. Local videos and TXT books stay on your device.")
                 .setPositiveButton("OK", null).show()
         })
-        content.getChildAt(1)?.requestFocus()
     }
 
     private fun showRatingSettings() {
@@ -190,8 +229,17 @@ class StoryHubActivity : Activity() {
         content.addView(video, LinearLayout.LayoutParams(-1, videoHeight))
         video.setVideoURI(uri)
         video.setMediaController(android.widget.MediaController(this).apply { setAnchorView(video) })
-        video.setOnPreparedListener { video.start() }
+        video.setOnPreparedListener { mediaPlayer ->
+            if (activeVideo === video) {
+                episodeEffects.loadSettings(this, SmartAudioTuning.Content.DIALOGUE)
+                episodeEffects.attach(mediaPlayer.audioSessionId)
+                PulseActivityLog.record(PulseComponent.STORIES, PulseEvent.PLAYING)
+                video.start()
+            }
+        }
         video.setOnCompletionListener {
+            if (activeVideo !== video) return@setOnCompletionListener
+            PulseActivityLog.record(PulseComponent.STORIES, PulseEvent.ENDED)
             if (videoIndex + 1 < videos.size) {
                 videoIndex++
                 playEpisode()
@@ -266,6 +314,14 @@ class StoryHubActivity : Activity() {
                 this, "Document access may expire after restart", android.widget.Toast.LENGTH_SHORT
             ).show()
         }
+    }
+
+    override fun onDestroy() {
+        PulseActivityLog.record(PulseComponent.STORIES, PulseEvent.CLOSED)
+        episodeEffects.release()
+        activeVideo?.stopPlayback()
+        activeVideo = null
+        super.onDestroy()
     }
 
     override fun onPause() {

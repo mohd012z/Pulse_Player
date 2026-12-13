@@ -66,18 +66,12 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        PulseActivityLog.record(PulseComponent.NATIVE_AUDIO, PulseEvent.OPENED)
         val attrs = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
-        effects.setPreset(preferences.getString("preset", "Flat") ?: "Flat")
-        effects.setCustom(
-            preferences.getInt("custom_bass", 0),
-            preferences.getInt("custom_mid", 0),
-            preferences.getInt("custom_treble", 0)
-        )
-        effects.setPreset(preferences.getString("preset", "Flat") ?: "Flat")
-        effects.setBass(preferences.getInt("bass", 0))
+        effects.loadSettings(this, SmartAudioTuning.Content.MUSIC)
         player = ExoPlayer.Builder(this)
             .setHandleAudioBecomingNoisy(true)
             // Keep CPU/Wi-Fi available while network audio is actively playing.
@@ -90,14 +84,33 @@ class PlaybackService : MediaSessionService() {
                         effects.attach(audioSessionId)
                     }
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                        val isRadio = mediaItem?.mediaMetadata?.artist?.toString() == "Internet radio · Live"
+                        effects.setContentKind(if (isRadio) SmartAudioTuning.Content.RADIO else SmartAudioTuning.Content.MUSIC)
                         persistState()
                     }
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        val event = when (playbackState) {
+                            Player.STATE_BUFFERING -> PulseEvent.BUFFERING
+                            Player.STATE_READY -> PulseEvent.READY
+                            Player.STATE_ENDED -> PulseEvent.ENDED
+                            else -> PulseEvent.IDLE
+                        }
+                        PulseActivityLog.record(PulseComponent.NATIVE_AUDIO, event)
+                    }
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        PulseActivityLog.record(PulseComponent.NATIVE_AUDIO, if (isPlaying) PulseEvent.PLAYING else PulseEvent.NOT_PLAYING)
                         persistState()
                         updateCheckpoint(isPlaying)
                     }
+                    override fun onEvents(player: Player, events: Player.Events) {
+                        if (events.contains(Player.EVENT_POSITION_DISCONTINUITY) ||
+                            events.contains(Player.EVENT_REPEAT_MODE_CHANGED) ||
+                            events.contains(Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED) ||
+                            events.contains(Player.EVENT_PLAYBACK_PARAMETERS_CHANGED)) persistState()
+                    }
                     override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                        Log.e("PulsePlayer", "Playback failed: ${error.errorCodeName}", error)
+                        PulseActivityLog.record(PulseComponent.NATIVE_AUDIO, PulseEvent.PLAYBACK_ERROR)
+                        Log.e("PulsePlayer", "Playback failed: ${error.errorCodeName}")
                         persistState()
                     }
                 })
@@ -107,6 +120,7 @@ class PlaybackService : MediaSessionService() {
         } finally {
             restoringState = false
         }
+        effects.attach(player.audioSessionId)
         updateCheckpoint(player.isPlaying)
         val openApp = PendingIntent.getActivity(
             this,
@@ -270,6 +284,7 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onDestroy() {
+        PulseActivityLog.record(PulseComponent.NATIVE_AUDIO, PulseEvent.CLOSED)
         handler.removeCallbacks(checkpoint)
         sleepTask?.let(handler::removeCallbacks)
         sleepTask = null

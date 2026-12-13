@@ -74,7 +74,8 @@ assert "controller.packageName == packageName" in service_text
 build = (ROOT / "app/build.gradle.kts").read_text()
 assert 'val media3Version = "1.11.1"' in build
 assert "targetSdk = 36" in build
-assert "versionCode = 4" in build
+assert 'gradleProperty("pulseVersionCode")' in build
+assert '?: 60100' in build
 workflow = (ROOT / ".github/workflows/android-apk.yml").read_text()
 assert ":app:testDebugUnitTest :app:assembleDebug" in workflow
 print("PASS: v4 XML/resources, permissions, service registration, modules, commands, workflow")

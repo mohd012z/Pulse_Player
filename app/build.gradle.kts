@@ -12,8 +12,8 @@ android {
         applicationId = "com.pulseplayer.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "4.0.0"
+        versionCode = providers.gradleProperty("pulseVersionCode").orNull?.toInt() ?: 60100
+        versionName = providers.gradleProperty("pulseVersionName").orNull ?: "6.1.0"
     }
 
     buildTypes {

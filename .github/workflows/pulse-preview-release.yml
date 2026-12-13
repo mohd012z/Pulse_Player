@@ -1,0 +1,84 @@
+name: Pulse signed preview release
+on:
+  push:
+    branches: [review/infinity-v51]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pulse-preview-release
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/review/infinity-v51'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      code: ${{ steps.version.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager --install 'platforms;android-36' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - id: version
+        run: echo "code=$((100000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
+      - name: Source and Android tests
+        run: |
+          python3 scripts/verify_source.py
+          python3 -m unittest discover -s scripts -p test_sign_preview.py
+          gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease -PpulseVersionCode=${{ steps.version.outputs.code }} -PpulseVersionName=6.1.0-preview.${{ github.run_number }}
+      - name: Verify unsigned release archive
+        run: |
+          set -euo pipefail
+          unzip -t app/build/outputs/apk/release/app-release-unsigned.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/release/app-release-unsigned.apk | head -n 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-preview
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-preview
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager --install 'build-tools;35.0.0'
+      - name: Sign and verify APK
+        env:
+          PULSE_SIGNING_BUNDLE: ${{ secrets.PULSE_SIGNING_BUNDLE }}
+          PULSE_KEYSTORE_B64: ${{ secrets.PULSE_KEYSTORE_B64 }}
+          PULSE_STORE_PASSWORD: ${{ secrets.PULSE_STORE_PASSWORD }}
+          PULSE_KEY_PASSWORD: ${{ secrets.PULSE_KEY_PASSWORD }}
+          PULSE_KEY_ALIAS: ${{ secrets.PULSE_KEY_ALIAS }}
+          PULSE_CERT_SHA256: ${{ vars.PULSE_CERT_SHA256 }}
+          CODE: ${{ needs.build.outputs.code }}
+        run: python3 scripts/sign_preview.py
+      - name: Publish immutable-version preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODE: ${{ needs.build.outputs.code }}
+        run: |
+          set -euo pipefail
+          tag="pulse-preview-$CODE"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; not replacing APK."
+            exit 0
+          fi
+          gh release create "$tag" PulsePlayer.apk SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Pulse Player preview $CODE" --notes "Source: $GITHUB_SHA. Android unit tests and APK signature checks passed. Physical-device testing remains required."
