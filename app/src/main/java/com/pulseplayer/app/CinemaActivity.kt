@@ -138,7 +138,8 @@ class CinemaActivity : Activity() {
             "Movies" -> {
                 card("Where to watch · Malaysia") { EntertainmentRouter.external(this, "https://www.justwatch.com/my/movies") }
                 card("Free / ad-supported movies") { EntertainmentRouter.external(this, "https://www.justwatch.com/my/movies?monetization_types=ads%2Cfree") }
-                card("Public films · Internet Archive") { openArchive(ArchiveBrowserActivity.FILMS) }
+                card("Public movies · WikiFlix") { openProvider("WikiFlix") }
+                card("Classic film collections") { showPublicFilmSources() }
                 card("Movies & series streaming") { StreamingDirectoryDialog.showCategory(this, StreamingDirectory.Category.MOVIES) }
                 card("Asian drama streaming") { StreamingDirectoryDialog.showCategory(this, StreamingDirectory.Category.ASIAN) }
                 searchYouTube("Official movies", "official full movies legally available")
@@ -167,7 +168,8 @@ class CinemaActivity : Activity() {
                 card("Search movie / TV metadata") { PublicCatalogDialog.choose(this, listOf(PublicCatalogPolicy.Source.MOVIES, PublicCatalogPolicy.Source.SERIES)) }
                 card("Local video / authorized stream URL") { startActivity(Intent(this, LocalVideoActivity::class.java)) }
                 card("Streaming platforms") { StreamingDirectoryDialog.show(this, StreamingDirectory.videoCategories) }
-                card("Public films · Internet Archive") { openArchive(ArchiveBrowserActivity.FILMS) }
+                card("Public movies · WikiFlix") { openProvider("WikiFlix") }
+                card("Classic film collections") { showPublicFilmSources() }
                 card("Short Drama by language") { startActivity(Intent(this, StoryHubActivity::class.java)) }
             }
         }
@@ -184,6 +186,18 @@ class CinemaActivity : Activity() {
             }
         }.setNegativeButton("Close", null).show()
     }
+    private fun showPublicFilmSources() {
+        val names = arrayOf("WikiFlix · public-domain / openly licensed films", "National Screening Room · Library of Congress", "Wikimedia Commons · public-domain film videos", "Internet Archive · classic collections")
+        AlertDialog.Builder(this).setTitle("Public cinema sources").setItems(names) { _, index ->
+            when(index) {
+                0 -> openProvider("WikiFlix")
+                1 -> EntertainmentRouter.external(this, "https://www.loc.gov/collections/national-screening-room/")
+                2 -> EntertainmentRouter.external(this, "https://commons.wikimedia.org/wiki/Category:Videos_of_films_in_the_public_domain")
+                3 -> openArchive(ArchiveBrowserActivity.FILMS)
+            }
+        }.setNegativeButton("Close", null).show()
+    }
+
     private fun openArchive(url: String) {
         startActivity(Intent(this, ArchiveBrowserActivity::class.java)
             .putExtra(ArchiveBrowserActivity.EXTRA_URL, url))

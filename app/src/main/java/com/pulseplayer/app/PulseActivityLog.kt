@@ -3,7 +3,7 @@ package com.pulseplayer.app
 /** Fixed vocabulary: no URLs, account identifiers, headers, content or credentials. */
 internal enum class PulseComponent {
     MUSIC_PAGE, VIDEO_PAGE, YOUTUBE_PAGE, RADIO_PAGE, LIBRARY_PAGE,
-    YOUTUBE, YOUTUBE_MUSIC, SPOTIFY, JOOX, ARCHIVE, NATIVE_AUDIO,
+    YOUTUBE, YOUTUBE_MUSIC, SPOTIFY, JOOX, ARCHIVE, WIKIFLIX, NATIVE_AUDIO,
     NATIVE_VIDEO, STORIES, EXTERNAL_APP, DIAGNOSTICS
 }
 internal enum class PulseEvent {

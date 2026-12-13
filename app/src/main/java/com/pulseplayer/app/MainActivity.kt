@@ -34,7 +34,7 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.ListView
+import android.widget.GridView
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
@@ -116,7 +116,9 @@ class MainActivity : Activity() {
     private lateinit var playButton: Button
     private lateinit var sourceButton: Button
     private lateinit var filterView: EditText
-    private lateinit var trackList: ListView
+    private lateinit var trackList: GridView
+    private val layoutPrefs by lazy { getSharedPreferences("pulse_layout", MODE_PRIVATE) }
+    private var libraryMode = LibraryColumnPolicy.Mode.AUTO
     private lateinit var trackAdapter: ArrayAdapter<String>
 
     private val playerListener = object : Player.Listener {
@@ -146,11 +148,13 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.statusBarColor = COLOR_BG
         window.navigationBarColor = COLOR_BG
+        libraryMode = LibraryColumnPolicy.mode(layoutPrefs.getString("library_columns", null))
         buildUi()
         savedInstanceState?.let { saved ->
             musicSource = saved.getString("infinity.music") ?: "DEVICE"
             radioSource = saved.getString("infinity.radio") ?: "RADIO"
             selectPage(InfinityPage.entries.firstOrNull { it.name == saved.getString("infinity.page") } ?: InfinityPage.MUSIC)
+            filterView.setText(saved.getString("library_query").orEmpty())
         }
         publishShortcuts()
         pendingShortcut = intent.getStringExtra(EXTRA_SHORTCUT)
@@ -984,7 +988,7 @@ class MainActivity : Activity() {
     }
 
     private fun showMoreMenu() = showPicker("Settings & tools", arrayOf(
-        "Playback", "Audio & lyrics", "Connections", "Power saving", "Media diagnostics"
+        "Playback", "Audio & lyrics", "Connections", "Power saving", "Media diagnostics", "Library layout"
     )) { index ->
         when (index) {
             0 -> showMoreAction(MoreMenuContract.Action.PLAYBACK)
@@ -997,6 +1001,29 @@ class MainActivity : Activity() {
                 if (it == 0) PulseLiveActivityDialog.show(this)
                 else showMoreAction(MoreMenuContract.Action.INSPECT)
             }
+            5 -> showLibraryLayout()
+        }
+    }
+
+    private fun showLibraryLayout() {
+        val modes = LibraryColumnPolicy.Mode.entries
+        AlertDialog.Builder(this).setTitle("Song list layout")
+            .setSingleChoiceItems(modes.map { it.title }.toTypedArray(), libraryMode.ordinal) { dialog, index ->
+                libraryMode = modes[index]
+                layoutPrefs.edit().putString("library_columns", libraryMode.name).apply()
+                updateLibraryColumns()
+                dialog.dismiss()
+            }.setNegativeButton("Close", null).show()
+    }
+
+    private fun updateLibraryColumns() {
+        if (!::trackList.isInitialized) return
+        val widthDp = (trackList.width / resources.displayMetrics.density).toInt()
+        val columns = LibraryColumnPolicy.columns(libraryMode, widthDp, compactLandscape(), page == InfinityPage.MUSIC)
+        if (trackList.numColumns != columns) {
+            val first = trackList.firstVisiblePosition.coerceAtLeast(0)
+            trackList.numColumns = columns
+            if (trackAdapter.count > 0) trackList.setSelection(first.coerceAtMost(trackAdapter.count - 1))
         }
     }
 
@@ -1223,6 +1250,7 @@ class MainActivity : Activity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("infinity.page", page.name)
+        outState.putString("library_query", filterView.text?.toString().orEmpty())
         outState.putString("infinity.music", musicSource)
         outState.putString("infinity.radio", radioSource)
         super.onSaveInstanceState(outState)
@@ -1236,6 +1264,7 @@ class MainActivity : Activity() {
             filterLibrary()
         }
         page = target
+        updateLibraryColumns()
         PulseActivityLog.record(PulseActivityLog.page(target), PulseEvent.ACTIVE)
         if (::contextualTools.isInitialized) {
             contextualTools.text = if (target == InfinityPage.RADIO) "Stations / add" else "Streaming"
@@ -1405,13 +1434,19 @@ class MainActivity : Activity() {
                 val view = super.getView(position, convertView, parent) as TextView
                 view.setTextColor(Color.WHITE)
                 view.textSize = 13.5f
-                view.setPadding(dp(12), dp(10), dp(10), dp(10))
+                view.setPadding(dp(8), dp(7), dp(8), dp(7))
+                view.minHeight = dp(52)
+                view.maxLines = 2
+                view.ellipsize = android.text.TextUtils.TruncateAt.END
                 return view
             }
         }
-        trackList = ListView(this).apply {
+        trackList = GridView(this).apply {
             adapter = trackAdapter
-            dividerHeight = dp(1)
+            numColumns = 1
+            stretchMode = GridView.STRETCH_COLUMN_WIDTH
+            horizontalSpacing = dp(4)
+            verticalSpacing = dp(2)
             setBackgroundColor(COLOR_BG)
             isFastScrollEnabled = true
             isVerticalScrollBarEnabled = true
@@ -1422,7 +1457,10 @@ class MainActivity : Activity() {
                 true
             }
         }
-        // This weighted ListView owns the screen's scrolling; the mini-player never scrolls away.
+        trackList.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+            if (right - left != oldRight - oldLeft) updateLibraryColumns()
+        }
+        // One adapter, one scroll surface and the original queue indexes in both layouts.
         mediaPage.addView(trackList, LinearLayout.LayoutParams(-1, 0, 1f))
 
         fun panel(key: InfinityPage, view: View) {

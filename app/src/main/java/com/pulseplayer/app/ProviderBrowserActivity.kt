@@ -30,6 +30,7 @@ class ProviderBrowserActivity : Activity() {
         const val EXTRA_SEARCH = "youtube_search"
         const val EXTRA_CHANNEL = "public_youtube_channel"
         private val providers = mapOf(
+            "WikiFlix" to "https://wikiflix.toolforge.org/",
             "Spotify" to "https://open.spotify.com/",
             "JOOX" to "https://www.joox.com/",
             "YouTube" to "https://www.youtube.com/",
@@ -71,6 +72,7 @@ class ProviderBrowserActivity : Activity() {
         val provider = intent.getStringExtra(EXTRA_PROVIDER).orEmpty()
         home = providers[provider] ?: run { finish(); return }
         diagnosticComponent = when (provider) {
+            "WikiFlix" -> PulseComponent.WIKIFLIX
             "YouTube Music" -> PulseComponent.YOUTUBE_MUSIC
             "Spotify" -> PulseComponent.SPOTIFY
             "JOOX" -> PulseComponent.JOOX
