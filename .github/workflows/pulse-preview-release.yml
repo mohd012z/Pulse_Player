@@ -31,6 +31,7 @@ jobs:
       - name: Source and Android tests
         run: |
           python3 scripts/verify_source.py
+          python3 -m unittest discover -s scripts -p test_sign_preview.py
           gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease -PpulseVersionCode=${{ steps.version.outputs.code }} -PpulseVersionName=6.1.0-preview.${{ github.run_number }}
       - name: Verify unsigned release archive
         run: |
@@ -50,19 +51,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Check signing configuration
-        env:
-          KEYSTORE: ${{ secrets.PULSE_KEYSTORE_B64 }}
-          STORE_PASS: ${{ secrets.PULSE_STORE_PASSWORD }}
-          KEY_PASS: ${{ secrets.PULSE_KEY_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.PULSE_KEY_ALIAS }}
-          CERT_SHA256: ${{ vars.PULSE_CERT_SHA256 }}
-        run: |
-          set -euo pipefail
-          if [[ -z "$KEYSTORE" || -z "$STORE_PASS" || -z "$KEY_PASS" || -z "$KEY_ALIAS" || ! "$CERT_SHA256" =~ ^[a-fA-F0-9]{64}$ ]]; then
-            echo "::error::Signing configuration missing. No preview published."
-            exit 1
-          fi
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: unsigned-preview
@@ -70,26 +62,14 @@ jobs:
       - run: sdkmanager --install 'build-tools;35.0.0'
       - name: Sign and verify APK
         env:
-          KEYSTORE: ${{ secrets.PULSE_KEYSTORE_B64 }}
-          STORE_PASS: ${{ secrets.PULSE_STORE_PASSWORD }}
-          KEY_PASS: ${{ secrets.PULSE_KEY_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.PULSE_KEY_ALIAS }}
-          CERT_SHA256: ${{ vars.PULSE_CERT_SHA256 }}
+          PULSE_SIGNING_BUNDLE: ${{ secrets.PULSE_SIGNING_BUNDLE }}
+          PULSE_KEYSTORE_B64: ${{ secrets.PULSE_KEYSTORE_B64 }}
+          PULSE_STORE_PASSWORD: ${{ secrets.PULSE_STORE_PASSWORD }}
+          PULSE_KEY_PASSWORD: ${{ secrets.PULSE_KEY_PASSWORD }}
+          PULSE_KEY_ALIAS: ${{ secrets.PULSE_KEY_ALIAS }}
+          PULSE_CERT_SHA256: ${{ vars.PULSE_CERT_SHA256 }}
           CODE: ${{ needs.build.outputs.code }}
-        run: |
-          set -euo pipefail
-          umask 077
-          trap 'rm -f "$RUNNER_TEMP/pulse-sign.jks"' EXIT
-          printf '%s' "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/pulse-sign.jks"
-          tools="$ANDROID_HOME/build-tools/35.0.0"
-          "$tools/zipalign" -P 16 -f 4 app-release-unsigned.apk aligned.apk
-          "$tools/apksigner" sign --ks "$RUNNER_TEMP/pulse-sign.jks" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASS --key-pass env:KEY_PASS --out PulsePlayer.apk aligned.apk
-          "$tools/apksigner" verify --verbose --print-certs PulsePlayer.apk > cert.txt
-          actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' cert.txt)
-          [[ "${actual,,}" == "${CERT_SHA256,,}" ]]
-          badging=$("$tools/aapt" dump badging PulsePlayer.apk)
-          [[ "$badging" == *"name='com.pulseplayer.app' versionCode='$CODE'"* ]]
-          sha256sum PulsePlayer.apk > SHA256SUMS.txt
+        run: python3 scripts/sign_preview.py
       - name: Publish immutable-version preview
         env:
           GH_TOKEN: ${{ github.token }}
