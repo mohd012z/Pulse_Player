@@ -30,6 +30,9 @@ class LocalVideoActivity : Activity() {
     private val effects = AudioEffectsManager()
     private var view: PlayerView? = null
     private val requestVideo = 8122
+    private val requestPlaylist = 8123
+    private var playlistGeneration = 0
+    private var playlistWorker: Thread? = null
     private var playingUri: Uri? = null
     private var playingMime: String? = null
     private lateinit var controls: LinearLayout
@@ -59,6 +62,16 @@ class LocalVideoActivity : Activity() {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "video/*"
                 }, requestVideo)
+            }
+        })
+        controls.addView(Button(this).apply {
+            text = "Import M3U playlist"
+            isAllCaps = false
+            setOnClickListener {
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                }, requestPlaylist)
             }
         })
         val urlInput = EditText(this).apply {
@@ -179,6 +192,10 @@ class LocalVideoActivity : Activity() {
     @Deprecated("Activity result API maintained for compatibility with existing Activity code")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == requestPlaylist && resultCode == RESULT_OK) {
+            data?.data?.takeIf { it.scheme == "content" }?.let { importPlaylist(it) }
+            return
+        }
         if (requestCode != requestVideo || resultCode != RESULT_OK) return
         val uri = data?.data ?: return
         if (uri.scheme != "content") return
@@ -187,6 +204,48 @@ class LocalVideoActivity : Activity() {
         } // Some document providers only grant a temporary read permission.
         play(uri, null)
     }
+    private fun importPlaylist(uri: Uri) {
+        val generation = ++playlistGeneration
+        playlistWorker?.interrupt()
+        playlistWorker = kotlin.concurrent.thread(name = "pulse-m3u-import") {
+            val result = runCatching {
+                val text = contentResolver.openInputStream(uri)?.use { stream ->
+                    val buffer = ByteArray(8192)
+                    val out = java.io.ByteArrayOutputStream()
+                    while (true) {
+                        if (Thread.currentThread().isInterrupted) throw java.io.InterruptedIOException()
+                        val n = stream.read(buffer)
+                        if (n < 0) break
+                        require(out.size() + n <= AuthorizedM3u.MAX_BYTES)
+                        out.write(buffer, 0, n)
+                    }
+                    out.toString("UTF-8")
+                } ?: error("Cannot read playlist")
+                AuthorizedM3u.parse(text)
+            }
+            runOnUiThread {
+                if (isDestroyed || isFinishing || generation != playlistGeneration) return@runOnUiThread
+                playlistWorker = null
+                result.onSuccess { parsed ->
+                    if (parsed.channels.isEmpty()) {
+                        Toast.makeText(this, "No supported media entries", Toast.LENGTH_LONG).show()
+                    } else {
+                        AlertDialog.Builder(this).setTitle("Select channel · ${parsed.channels.size} available")
+                            .setItems(parsed.channels.map { if (it.group.isBlank()) it.title else "${it.title} · ${it.group}" }.toTypedArray()) { _, index ->
+                                val channel = parsed.channels[index]
+                                val mime = when (channel.format) {
+                                    AuthorizedM3u.Format.HLS -> MimeTypes.APPLICATION_M3U8
+                                    AuthorizedM3u.Format.DASH -> MimeTypes.APPLICATION_MPD
+                                    AuthorizedM3u.Format.FILE -> null
+                                }
+                                play(Uri.parse(channel.url), mime)
+                            }.setNegativeButton("Close", null).show()
+                    }
+                }.onFailure { Toast.makeText(this, "Invalid or unsupported M3U playlist", Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
+
     private fun play(uri: Uri, mimeType: String?, startPositionMs: Long = 0L) {
         playingUri = uri
         playingMime = mimeType
@@ -234,6 +293,9 @@ class LocalVideoActivity : Activity() {
         super.onStop()
     }
     override fun onDestroy() {
+        playlistGeneration++
+        playlistWorker?.interrupt()
+        playlistWorker = null
         PulseActivityLog.record(PulseComponent.NATIVE_VIDEO, PulseEvent.CLOSED)
         view?.player = null
         effects.release()

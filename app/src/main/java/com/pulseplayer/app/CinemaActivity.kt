@@ -155,10 +155,15 @@ class CinemaActivity : Activity() {
                 card("Asian streaming services") { StreamingDirectoryDialog.showCategory(this, StreamingDirectory.Category.ASIAN) }
                 group(EntertainmentCatalog.Group.MALAY); group(EntertainmentCatalog.Group.KOREAN); group(EntertainmentCatalog.Group.CHINESE)
             }
-            "Arabic" -> group(EntertainmentCatalog.Group.ARABIC)
+            "Arabic" -> {
+                external("TV5MONDEplus · Arabic films", "https://www.tv5mondeplus.com/ar/films")
+                external("MBC Shahid · Arabic movies", "https://shahid.mbc.net/")
+                group(EntertainmentCatalog.Group.ARABIC)
+            }
             "English", "Western" -> group(EntertainmentCatalog.Group.ENGLISH)
             "Live TV", "Sports" -> {
                 card("Live TV & sports platforms") { StreamingDirectoryDialog.showCategory(this, StreamingDirectory.Category.LIVE) }
+                card("My IPTV · import M3U") { startActivity(Intent(this, LocalVideoActivity::class.java)) }
                 searchYouTube("Official live / highlights", "Malaysia official broadcaster live " + selected)
             }
             "Kids", "Education", "Music", "Games", "Fight Zone" -> searchYouTube("Browse official channels", selected + " official channels")

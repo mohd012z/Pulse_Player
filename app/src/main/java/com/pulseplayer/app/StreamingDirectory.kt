@@ -22,6 +22,8 @@ internal object StreamingDirectory {
         Entry("Prime Video", "https://www.primevideo.com/-/ms_MY/", Category.MOVIES),
         Entry("Disney+", "https://www.disneyplus.com/ms-my", Category.MOVIES),
         Entry("HBO Max", "https://www.hbomax.com/my/ms", Category.MOVIES),
+        Entry("TV5MONDEplus · films", "https://www.tv5mondeplus.com/en/films", Category.MOVIES),
+        Entry("MBC Shahid · Arabic", "https://shahid.mbc.net/", Category.MOVIES),
         Entry("iQIYI", "https://www.iq.com/?lang=ms_my", Category.ASIAN),
         Entry("Viu", "https://www.viu.com/ott/viuscene/trending/malaysia/", Category.ASIAN),
         Entry("WeTV", "https://wetv.vip/en", Category.ASIAN),
@@ -30,6 +32,8 @@ internal object StreamingDirectory {
         Entry("RTM Klik", "https://rtmklik.rtm.gov.my/", Category.LIVE),
         Entry("Tonton", "https://stream.tonton.com.my/my/", Category.LIVE),
         Entry("sooka", "https://sooka.my/", Category.LIVE),
+        Entry("Astro GO · subscription access", "https://astrogo.astro.com.my/", Category.LIVE),
+        Entry("Astro AWANI · official news", "https://www.astroawani.com/", Category.LIVE),
         Entry("ReelShort", "https://www.reelshort.com/", Category.SHORT),
         Entry("NetShort", "https://netshort.com/ms", Category.SHORT),
         Entry("GoodShort", "https://www.goodshort.com/dramas/playlets", Category.SHORT)
