@@ -204,7 +204,6 @@ class ProviderBrowserActivity : Activity() {
 
     private fun showTools(provider: String) {
         val actions = mutableListOf<Pair<String, () -> Unit>>(
-            "Forward" to { if (browser.canGoForward()) browser.goForward() },
             "Home" to { browser.loadUrl(home) },
             "Reload" to { status.visibility = View.GONE; browser.reload() },
             "Live activity" to { PulseLiveActivityDialog.show(this) },
@@ -217,6 +216,7 @@ class ProviderBrowserActivity : Activity() {
                 if (provider == "Spotify") openSpotify(uri) else openExternal(uri)
             }
         )
+        if (browser.canGoForward()) actions.add(0, "Forward" to { browser.goForward() })
         AlertDialog.Builder(this).setTitle("Browser tools").setItems(actions.map { it.first }.toTypedArray()) { _, index ->
             actions[index].second()
         }.setNegativeButton("Close", null).show()

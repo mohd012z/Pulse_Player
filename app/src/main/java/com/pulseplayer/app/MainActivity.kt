@@ -848,7 +848,8 @@ class MainActivity : Activity() {
         val mediaVisibility = if (media == null) View.GONE else View.VISIBLE
         if (seekBar.visibility != mediaVisibility) seekBar.visibility = mediaVisibility
         if (progressView.visibility != mediaVisibility) progressView.visibility = mediaVisibility
-        if (lyricView.visibility != mediaVisibility) lyricView.visibility = mediaVisibility
+        val lyricVisibility = if (media != null && (!compactLandscape() || lyricLines.isNotEmpty())) View.VISIBLE else View.GONE
+        if (lyricView.visibility != lyricVisibility) lyricView.visibility = lyricVisibility
         val duration = c?.duration ?: C.TIME_UNSET
         val current = c?.currentPosition?.coerceAtLeast(0L) ?: 0L
         if (!seeking) {
@@ -1286,50 +1287,74 @@ class MainActivity : Activity() {
             .onFailure { status("No supported browser or app") }
     }
 
+    private fun compactLandscape(): Boolean = AdaptiveUiPolicy.compact(
+        resources.configuration.screenWidthDp, resources.configuration.screenHeightDp, isTelevisionUi())
+
+    private fun showYouTubeGroup(group: YouTubeShortcutCatalog.Group) {
+        val items = YouTubeShortcutCatalog.items.filter { it.group == group }
+        showPicker(group.title, items.map { it.label }.toTypedArray()) { index ->
+            openYouTubeShortcut(items[index].query)
+        }
+    }
+
     private fun makeInfinityPanel(title: String, subtitle: String, actions: List<Pair<String, () -> Unit>>): View {
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(6), dp(12), dp(6), dp(12)) }
         content.addView(label(title, 22f, COLOR_ACCENT, true))
         content.addView(label(subtitle, 14f, COLOR_MUTED), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
-        actions.chunked(2).forEach { items ->
+        val columns = AdaptiveUiPolicy.columns(resources.configuration.screenWidthDp, compactLandscape())
+        actions.chunked(columns).forEach { items ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             items.forEachIndexed { index, (name, action) ->
                 row.addView(button(name, action).apply { textSize = 13f; maxLines = 2 },
-                    LinearLayout.LayoutParams(0, dp(54), 1f).apply { if (index > 0) marginStart = dp(6) })
+                    LinearLayout.LayoutParams(0, dp(if (compactLandscape()) 48 else 54), 1f).apply { if (index > 0) marginStart = dp(6) })
             }
-            if (items.size == 1) row.addView(View(this), LinearLayout.LayoutParams(0, dp(54), 1f).apply { marginStart = dp(6) })
+            repeat(columns - items.size) { row.addView(View(this), LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(6) }) }
             content.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
         }
         return ScrollView(this).apply { isFillViewport = true; addView(content) }
     }
 
     private fun buildUi() {
+        val compact = compactLandscape()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(COLOR_BG)
-            setPadding(dp(12), dp(8), dp(12), dp(8))
         }
+        val shell = LinearLayout(this).apply {
+            orientation = if (compact) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            setBackgroundColor(COLOR_BG)
+            setPadding(dp(if (compact) 6 else 12), dp(if (compact) 3 else 8), dp(if (compact) 6 else 12), dp(if (compact) 3 else 8))
+        }
+        shell.addView(root, if (compact) LinearLayout.LayoutParams(0, -1, 1f) else LinearLayout.LayoutParams(-1, -1))
+        val rail = if (compact) LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(6), 0, 0, 0)
+            shell.addView(this, LinearLayout.LayoutParams(dp(AdaptiveUiPolicy.railWidth(resources.configuration.screenWidthDp)), -1))
+        } else root
         if (Build.VERSION.SDK_INT >= 30) {
-            root.setOnApplyWindowInsetsListener { view, insets ->
+            shell.setOnApplyWindowInsetsListener { view, insets ->
                 val bars = insets.getInsets(WindowInsets.Type.systemBars())
-                view.setPadding(dp(12) + bars.left, dp(8) + bars.top,
-                    dp(12) + bars.right, dp(8) + bars.bottom)
+                val h = dp(if (compact) 6 else 12)
+                val v = dp(if (compact) 3 else 8)
+                view.setPadding(h + bars.left, v + bars.top, h + bars.right, v + bars.bottom)
                 insets
             }
         }
-        setContentView(root)
+        setContentView(shell)
 
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
         }
-        val brand = label("♫  PULSE PLAYER", 18f, COLOR_ACCENT, true)
+        val brand = label(if (compact) "♫ PULSE" else "♫  PULSE PLAYER", if (compact) 15f else 18f, COLOR_ACCENT, true)
         toolbar.addView(brand, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
             gravity = android.view.Gravity.CENTER_VERTICAL
         })
         toolbar.addView(button("⚙ Settings") { showMoreMenu() }, LinearLayout.LayoutParams(dp(100), dp(48)))
         root.addView(toolbar)
         pageIndicator = label("Music · 1/5 · Swipe ← / →", 12f, COLOR_ACCENT, true)
-        root.addView(pageIndicator, LinearLayout.LayoutParams(-1, -2))
+        if (compact) toolbar.addView(pageIndicator, 1, LinearLayout.LayoutParams(0, -2, 1f))
+        else root.addView(pageIndicator, LinearLayout.LayoutParams(-1, -2))
         swipeHost = InfinitySwipeHost(this) { step, incoming ->
             selectPage(page.advance(step), incoming)
         }
@@ -1344,11 +1369,11 @@ class MainActivity : Activity() {
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val primaryTabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         sourceButton = button("DEVICE ▾") { showPlaylistDialog() }
-        primaryTabs.addView(sourceButton, LinearLayout.LayoutParams(0, dp(48), 1f))
+        primaryTabs.addView(sourceButton, if (compact) LinearLayout.LayoutParams(dp(92), dp(48)) else LinearLayout.LayoutParams(0, dp(48), 1f))
         contextualTools = button("Streaming") {
             if (page == InfinityPage.RADIO) showMoreAction(MoreMenuContract.Action.RADIO) else showStreaming()
         }
-        primaryTabs.addView(contextualTools, LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(6) })
+        primaryTabs.addView(contextualTools, (if (compact) LinearLayout.LayoutParams(dp(96), dp(48)) else LinearLayout.LayoutParams(0, dp(48), 1f)).apply { leftMargin = dp(4) })
         tabs.addView(primaryTabs)
         mediaPage.addView(tabs)
 
@@ -1368,9 +1393,13 @@ class MainActivity : Activity() {
                 override fun afterTextChanged(s: Editable?) = Unit
             })
         }
-        mediaPage.addView(filterView, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(7) })
+        if (compact) {
+            filterView.hint = "Search media"
+            primaryTabs.addView(filterView, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(4) })
+        } else mediaPage.addView(filterView, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(7) })
         libraryView = label("Music library", 12f, COLOR_MUTED)
         mediaPage.addView(libraryView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) })
+        if (compact) libraryView.visibility = View.GONE
         trackAdapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, arrayListOf<String>()) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val view = super.getView(position, convertView, parent) as TextView
@@ -1411,8 +1440,8 @@ class MainActivity : Activity() {
             "YouTube Home" to { openProvider("YouTube") },
             "YouTube Music" to { openProvider("YouTube Music") },
             "Search YouTube" to { showYouTubeSearch() }
-        ) + YouTubeShortcutCatalog.items.map { shortcut ->
-            shortcut.label to { openYouTubeShortcut(shortcut.query) }
+        ) + YouTubeShortcutCatalog.Group.entries.map { group ->
+            group.title to { showYouTubeGroup(group) }
         }))
         panel(InfinityPage.LIBRARY, makeInfinityPanel("Library", "Your files, folders and stories", listOf(
             "Open audio file" to { openFilePicker() },
@@ -1425,36 +1454,42 @@ class MainActivity : Activity() {
         )))
         statusView = label("Connecting…", 11f, COLOR_MUTED)
         statusView.maxLines = 2
-        root.addView(statusView, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
+        if (compact) statusView.maxLines = 1
+        rail.addView(statusView, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(if (compact) 1 else 4) })
         lyricView = label("♫ Lyrics: Settings → Audio & lyrics → Import .lrc", 12f, COLOR_ACCENT)
         lyricView.isSingleLine = true
         lyricView.ellipsize = android.text.TextUtils.TruncateAt.MARQUEE
         lyricView.isSelected = true
         lyricView.setOnClickListener { showLyricDialog() }
-        root.addView(lyricView, LinearLayout.LayoutParams(-1, dp(28)))
+        rail.addView(lyricView, LinearLayout.LayoutParams(-1, dp(if (compact) 18 else 28)))
+        if (compact) lyricView.visibility = View.GONE
         val dock = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(8), dp(10), dp(6))
+            setPadding(dp(if (compact) 4 else 10), dp(if (compact) 3 else 8), dp(if (compact) 4 else 10), dp(if (compact) 3 else 6))
             background = panelBackground()
         }
-        root.addView(dock)
+        rail.addView(dock)
         // Persistent bottom destinations. Keep the existing music player and mini-player intact.
         val bottomNavigation = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+            orientation = if (compact) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
-            contentDescription = "Pulse Player bottom navigation"
+            contentDescription = "Pulse Player navigation"
         }
-        InfinityPage.entries.forEach { key ->
+        InfinityPage.entries.chunked(if (compact) 2 else 5).forEach { keys ->
+            val row = if (compact) LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; bottomNavigation.addView(this) } else bottomNavigation
+            keys.forEach { key ->
             val tab = button(key.title) { selectPage(key) }.apply {
                 isFocusable = true
                 textSize = 12f
             }
             pageTabs[key] = tab
-            bottomNavigation.addView(tab, LinearLayout.LayoutParams(0, dp(if (isTelevisionUi()) 60 else 50), 1f).apply {
+            row.addView(tab, LinearLayout.LayoutParams(0, dp(if (compact) 48 else if (isTelevisionUi()) 60 else 50), 1f).apply {
                 marginStart = dp(2); marginEnd = dp(2)
             })
+            }
         }
-        root.addView(bottomNavigation)
+        if (compact) rail.addView(ScrollView(this).apply { isFillViewport = false; addView(bottomNavigation) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        else root.addView(bottomNavigation)
         val titleInfo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         titleView = label("Choose a track", 15f, Color.WHITE, true).apply {
             isSingleLine = true
@@ -1523,6 +1558,11 @@ class MainActivity : Activity() {
         mini.addView(button("▶▶") { controller?.let { c ->
             if (c.hasNextMediaItem()) c.seekToNextMediaItem()
         } }, LinearLayout.LayoutParams(dp(48), dp(44)))
+        if (compact) {
+            mini.removeView(titleInfo)
+            dock.addView(titleInfo, LinearLayout.LayoutParams(-1, -2))
+            mini.gravity = android.view.Gravity.CENTER
+        }
         dock.addView(mini)
 
         seekBar = SeekBar(this).apply {

@@ -8,13 +8,13 @@ import android.widget.TextView
 import java.util.concurrent.Executors
 
 internal object PublicCatalogDialog {
-    fun choose(activity: Activity, sources: List<PublicCatalogPolicy.Source>) {
+    fun choose(activity: Activity, sources: List<PublicCatalogPolicy.Source>, initialQuery: String = "") {
         AlertDialog.Builder(activity).setTitle("Search public metadata")
-            .setItems(sources.map { it.title }.toTypedArray()) { _, index -> show(activity, sources[index]) }
+            .setItems(sources.map { it.title }.toTypedArray()) { _, index -> show(activity, sources[index], initialQuery) }
             .setNegativeButton("Close", null).show()
     }
-    private fun show(activity: Activity, source: PublicCatalogPolicy.Source) {
-        val input = EditText(activity).apply { hint = "Title or artist"; setSingleLine(true) }
+    private fun show(activity: Activity, source: PublicCatalogPolicy.Source, initialQuery: String) {
+        val input = EditText(activity).apply { hint = "Title or artist"; setSingleLine(true); setText(initialQuery.take(100)) }
         val info = TextView(activity).apply {
             text = "Search sends your query to " + if (source == PublicCatalogPolicy.Source.SERIES)
                 "TVmaze (CC BY-SA). Metadata only." else "Apple iTunes (Malaysia). Metadata only."

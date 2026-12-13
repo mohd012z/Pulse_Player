@@ -43,7 +43,8 @@ class CinemaActivity : Activity() {
     }
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
-        selected = savedInstanceState?.getString("category") ?: "Trending"
+        selected = savedInstanceState?.getString("category") ?: "Explore"
+        query = savedInstanceState?.getString("query").orEmpty()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setBackgroundColor(bg)
             setPadding(dp(12),dp(12),dp(12),dp(12))
@@ -56,41 +57,34 @@ class CinemaActivity : Activity() {
             }
         }
         val title = text("▶  PULSE CINEMA",if(tv()) 27f else 21f)
-        root.addView(title)
+        val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        heading.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
+        heading.addView(button("Ratings") { showSettings() }, LinearLayout.LayoutParams(dp(88), dp(48)))
+        root.addView(heading)
         val search = EditText(this).apply {
-            hint = "Search movies / public collections"; setSingleLine(true)
+            hint = "Search movie / TV title"; setSingleLine(true)
             setTextColor(Color.WHITE); setHintTextColor(0xFFB6BCCB.toInt())
             setText(query); minHeight = dp(if(tv()) 60 else 48)
             setOnEditorActionListener { _, _, _ ->
                 query = text.toString().trim()
-                showLocalSearch(query)
+                showSearchOptions(query)
                 true
             }
         }
-        root.addView(search)
+        val searchRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        searchRow.addView(search, LinearLayout.LayoutParams(0, -2, 1f))
+        searchRow.addView(button("Search") { query = search.text.toString().trim(); showSearchOptions(query) }, LinearLayout.LayoutParams(dp(80), dp(48)))
+        root.addView(searchRow)
         val scroller = ScrollView(this).apply { isFillViewport = true }
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroller.addView(body)
         root.addView(scroller,LinearLayout.LayoutParams(-1,0,1f))
-        val nav = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("Movies","ShortTV","Ratings").forEach { label ->
-            nav.addView(button(label) {
-                when(label) {
-                    "ShortTV" -> startActivity(Intent(this,StoryHubActivity::class.java))
-                    "Ratings" -> showSettings()
-                    "Movies" -> { selected = "Movies"; render() }
-                    else -> { selected = "Trending"; render() }
-                }
-            },LinearLayout.LayoutParams(0,dp(if(tv()) 64 else 52),1f).apply {
-                marginStart=dp(2); marginEnd=dp(2)
-            })
-        }
-        root.addView(nav)
         setContentView(root)
         render()
     }
     override fun onSaveInstanceState(outState:Bundle) {
         outState.putString("category",selected)
+        outState.putString("query",query)
         super.onSaveInstanceState(outState)
     }
     private fun openProvider(provider: String) {
@@ -113,8 +107,16 @@ class CinemaActivity : Activity() {
         body.addView(horizontal)
         body.addView(text(if (selected == "Trending") "Explore" else selected, 20f))
         body.addView(text("Official sources · availability and access vary", 12f))
+        val compact = AdaptiveUiPolicy.compact(resources.configuration.screenWidthDp, resources.configuration.screenHeightDp, tv())
+        val columns = if (compact) 3 else 2
+        var currentRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        body.addView(currentRow)
         fun card(title: String, click: () -> Unit) {
-            body.addView(button(title, click), LinearLayout.LayoutParams(-1, dp(if(tv()) 64 else 52)).apply { bottomMargin = dp(6) })
+            if (currentRow.childCount >= columns) {
+                currentRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                body.addView(currentRow)
+            }
+            currentRow.addView(button(title, click).apply { maxLines = 2 }, LinearLayout.LayoutParams(0, dp(if(tv()) 64 else 52), 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
         }
         fun external(title: String, url: String) = card(title + " · app/web") { EntertainmentRouter.external(this, url) }
         fun searchYouTube(title: String, query: String) = card(title + " · YouTube") {
@@ -134,6 +136,8 @@ class CinemaActivity : Activity() {
             }
             "Novels" -> card("Open Pulse Stories") { startActivity(Intent(this, StoryHubActivity::class.java)) }
             "Movies" -> {
+                card("Where to watch · Malaysia") { EntertainmentRouter.external(this, "https://www.justwatch.com/my/movies") }
+                card("Free / ad-supported movies") { EntertainmentRouter.external(this, "https://www.justwatch.com/my/movies?monetization_types=ads%2Cfree") }
                 card("Public films · Internet Archive") { openArchive(ArchiveBrowserActivity.FILMS) }
                 card("Movies & series streaming") { StreamingDirectoryDialog.showCategory(this, StreamingDirectory.Category.MOVIES) }
                 card("Asian drama streaming") { StreamingDirectoryDialog.showCategory(this, StreamingDirectory.Category.ASIAN) }
@@ -146,6 +150,7 @@ class CinemaActivity : Activity() {
                 searchYouTube("Official anime", "anime official channel episodes")
             }
             "TV Series", "Asian Drama" -> {
+                card("Where to watch TV series") { EntertainmentRouter.external(this, "https://www.justwatch.com/my/tv-shows") }
                 card("Asian streaming services") { StreamingDirectoryDialog.showCategory(this, StreamingDirectory.Category.ASIAN) }
                 group(EntertainmentCatalog.Group.MALAY); group(EntertainmentCatalog.Group.KOREAN); group(EntertainmentCatalog.Group.CHINESE)
             }
@@ -157,6 +162,8 @@ class CinemaActivity : Activity() {
             }
             "Kids", "Education", "Music", "Games", "Fight Zone" -> searchYouTube("Browse official channels", selected + " official channels")
             else -> {
+                card("Find movies & TV · Malaysia") { EntertainmentRouter.external(this, "https://www.justwatch.com/my") }
+                card("Free / ad-supported movies") { EntertainmentRouter.external(this, "https://www.justwatch.com/my/movies?monetization_types=ads%2Cfree") }
                 card("Search movie / TV metadata") { PublicCatalogDialog.choose(this, listOf(PublicCatalogPolicy.Source.MOVIES, PublicCatalogPolicy.Source.SERIES)) }
                 card("Local video / authorized stream URL") { startActivity(Intent(this, LocalVideoActivity::class.java)) }
                 card("Streaming platforms") { StreamingDirectoryDialog.show(this, StreamingDirectory.videoCategories) }
@@ -164,6 +171,18 @@ class CinemaActivity : Activity() {
                 card("Short Drama by language") { startActivity(Intent(this, StoryHubActivity::class.java)) }
             }
         }
+        while (currentRow.childCount < columns) currentRow.addView(android.view.View(this), LinearLayout.LayoutParams(0, 1, 1f))
+    }
+    private fun showSearchOptions(value: String) {
+        val term = PublicCatalogPolicy.query(value) ?: return
+        AlertDialog.Builder(this).setTitle("Find: " + term).setItems(arrayOf("Movie metadata", "TV series metadata", "Public collections", "Where to watch in Malaysia")) { _, index ->
+            when(index) {
+                0 -> PublicCatalogDialog.choose(this, listOf(PublicCatalogPolicy.Source.MOVIES), term)
+                1 -> PublicCatalogDialog.choose(this, listOf(PublicCatalogPolicy.Source.SERIES), term)
+                2 -> showLocalSearch(term)
+                3 -> EntertainmentRouter.external(this, "https://www.justwatch.com/my")
+            }
+        }.setNegativeButton("Close", null).show()
     }
     private fun openArchive(url: String) {
         startActivity(Intent(this, ArchiveBrowserActivity::class.java)
