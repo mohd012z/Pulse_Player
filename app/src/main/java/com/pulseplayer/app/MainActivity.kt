@@ -157,6 +157,7 @@ class MainActivity : Activity() {
             filterView.setText(saved.getString("library_query").orEmpty())
         }
         publishShortcuts()
+        PulseUpdateManager.autoCheck(this)
         pendingShortcut = intent.getStringExtra(EXTRA_SHORTCUT)
     }
 
@@ -988,7 +989,7 @@ class MainActivity : Activity() {
     }
 
     private fun showMoreMenu() = showPicker("Settings & tools", arrayOf(
-        "Playback", "Audio & lyrics", "Connections", "Power saving", "Media diagnostics", "Library layout"
+        "Playback", "Audio & lyrics", "Connections", "Power saving", "Media diagnostics", "Library layout", "App updates"
     )) { index ->
         when (index) {
             0 -> showMoreAction(MoreMenuContract.Action.PLAYBACK)
@@ -1002,6 +1003,7 @@ class MainActivity : Activity() {
                 else showMoreAction(MoreMenuContract.Action.INSPECT)
             }
             5 -> showLibraryLayout()
+            6 -> PulseUpdateManager.settings(this)
         }
     }
 
