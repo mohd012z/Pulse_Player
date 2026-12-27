@@ -4,7 +4,10 @@ package com.pulseplayer.app
 internal object BrowserPolicy {
     private val trackers = setOf("google-analytics.com", "analytics.google.com",
         "stats.g.doubleclick.net", "connect.facebook.net", "bat.bing.com",
-        "static.hotjar.com", "script.hotjar.com", "cdn.segment.com")
+        "static.hotjar.com", "script.hotjar.com", "cdn.segment.com",
+        "pagead2.googlesyndication.com", "googleadservices.com",
+        "adservice.google.com", "adnxs.com", "adsrvr.org",
+        "criteo.com", "criteo.net", "scorecardresearch.com")
     fun matchesDomain(host: String, domain: String): Boolean {
         val normalized = host.lowercase().trimEnd('.')
         return normalized == domain || normalized.endsWith(".$domain")
