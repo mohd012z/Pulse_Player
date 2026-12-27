@@ -31,6 +31,8 @@ class StoryHubActivity : Activity() {
     private var activeNovel: Uri? = null
     private var activeVideo: VideoView? = null
     private val episodeEffects = AudioEffectsManager()
+    private var resumePosition = 0
+    private var foreground = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,6 +69,7 @@ class StoryHubActivity : Activity() {
         saved.getStringArray("story_videos")?.forEach { s ->
             runCatching { Uri.parse(s) }.getOrNull()?.let { if (!videos.contains(it)) videos.add(it) }
         }
+        resumePosition = saved.getInt("story_position", 0)
         videoIndex = saved.getInt("story_index", 0).coerceIn(0, maxOf(0, videos.size - 1))
         val novel = saved.getString("story_novel")?.let { runCatching { Uri.parse(it) }.getOrNull() }
         when (screen) {
@@ -100,6 +103,7 @@ class StoryHubActivity : Activity() {
         outState.putStringArray("story_videos",
             Array(videos.size) { videos[it].toString() })
         outState.putInt("story_index", videoIndex)
+        outState.putInt("story_position", activeVideo?.currentPosition ?: resumePosition)
         outState.putString("story_screen", currentScreen)
         outState.putString("story_language", language.name)
         outState.putString("story_novel", activeNovel?.toString())
@@ -126,6 +130,7 @@ class StoryHubActivity : Activity() {
             .currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
 
     private fun header(title: String) {
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         episodeEffects.release()
         activeVideo?.stopPlayback()
         activeVideo = null
@@ -224,6 +229,7 @@ class StoryHubActivity : Activity() {
         header("Episode ${videoIndex + 1} / ${videos.size}")
         val video = VideoView(this)
         activeVideo = video
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val width = resources.displayMetrics.widthPixels - dp(36)
         val videoHeight = (width * 9 / 16).coerceIn(dp(180), dp(if (isTelevision()) 540 else 400))
         content.addView(video, LinearLayout.LayoutParams(-1, videoHeight))
@@ -234,11 +240,14 @@ class StoryHubActivity : Activity() {
                 episodeEffects.loadSettings(this, SmartAudioTuning.Content.DIALOGUE)
                 episodeEffects.attach(mediaPlayer.audioSessionId)
                 PulseActivityLog.record(PulseComponent.STORIES, PulseEvent.PLAYING)
-                video.start()
+                if (resumePosition > 0) video.seekTo(resumePosition)
+                resumePosition = 0
+                if (foreground) video.start()
             }
         }
         video.setOnCompletionListener {
             if (activeVideo !== video) return@setOnCompletionListener
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             PulseActivityLog.record(PulseComponent.STORIES, PulseEvent.ENDED)
             if (videoIndex + 1 < videos.size) {
                 videoIndex++
@@ -324,9 +333,17 @@ class StoryHubActivity : Activity() {
         super.onDestroy()
     }
 
+    override fun onResume() {
+        super.onResume()
+        foreground = true
+        if (activeVideo != null) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
     override fun onPause() {
-        super.onPause()
+        foreground = false
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         activeVideo?.pause()
+        super.onPause()
     }
 
     @Deprecated("Uses legacy result API for compatibility with existing Activity architecture")
@@ -343,7 +360,10 @@ class StoryHubActivity : Activity() {
                 persistDocumentReadGrant(uri, data.flags)
                 if (!videos.contains(uri)) videos.add(uri)
             }
-            showDrama()
+            if (chosen.isNotEmpty() && videos.isNotEmpty()) {
+                videoIndex = videos.indexOf(chosen.first()).coerceAtLeast(0)
+                playEpisode()
+            } else showDrama()
         } else if (requestCode == requestNovel) {
             data.data?.let { uri ->
                 persistDocumentReadGrant(uri, data.flags)
