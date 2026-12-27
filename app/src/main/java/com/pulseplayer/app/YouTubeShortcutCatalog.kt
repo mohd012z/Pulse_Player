@@ -5,7 +5,9 @@ internal object YouTubeShortcutCatalog {
     enum class Group(val title: String) {
         MUSIC("Music & karaoke"), DRAMA("Movies & drama"), ISLAMIC("Al-Quran & Islam"),
         SPORTS("Sports & live"), LEARNING("AI & technology"), HISTORY("History & knowledge"),
-        DIY("Making & DIY"), GENERAL("News & lifestyle")
+        DIY("Making & DIY"), GENERAL("News & lifestyle"),
+        AUTOMOTIVE("Automotive"), TRADING("Trading & finance"), GAMING("Gaming"), COMEDY("Comedy"),
+        AVIATION("Aviation"), PODCAST("Podcasts"), EDUCATION("Education"), FAMILY("Family & kids")
     }
     data class Shortcut(val label: String, val query: String, val group: Group)
     val items = listOf(
@@ -48,6 +50,38 @@ internal object YouTubeShortcutCatalog {
         Shortcut("Podcasts", "podcast Malaysia", Group.GENERAL),
         Shortcut("News live", "Malaysia news live official", Group.GENERAL),
         Shortcut("Cooking", "resepi masakan Malaysia", Group.GENERAL),
-        Shortcut("Travel", "travel Malaysia documentary", Group.GENERAL)
+        Shortcut("Travel", "travel Malaysia documentary", Group.GENERAL),
+        Shortcut("Car reviews", "Malaysia car review", Group.AUTOMOTIVE),
+        Shortcut("Motorcycle reviews", "Malaysia motorcycle review", Group.AUTOMOTIVE),
+        Shortcut("Maintenance", "car motorcycle maintenance tutorial", Group.AUTOMOTIVE),
+        Shortcut("Android head unit", "Android car head unit setup tutorial", Group.AUTOMOTIVE),
+        Shortcut("Forex education", "forex trading education risk management", Group.TRADING),
+        Shortcut("Gold analysis", "XAUUSD technical analysis education", Group.TRADING),
+        Shortcut("MT4 / MT5", "MetaTrader indicator EA tutorial", Group.TRADING),
+        Shortcut("Trading psychology", "trading psychology risk management education", Group.TRADING),
+        Shortcut("Mobile gaming", "mobile gaming gameplay", Group.GAMING),
+        Shortcut("Esports", "esports official highlights", Group.GAMING),
+        Shortcut("PC gaming", "PC gaming gameplay review", Group.GAMING),
+        Shortcut("Game tutorials", "game walkthrough tutorial", Group.GAMING),
+        Shortcut("Komedi Melayu", "komedi Malaysia official", Group.COMEDY),
+        Shortcut("Stand-up comedy", "stand up comedy official", Group.COMEDY),
+        Shortcut("Sketch comedy", "sketch comedy official", Group.COMEDY),
+        Shortcut("Funny animals", "funny animal videos", Group.COMEDY),
+        Shortcut("Aircraft systems", "aircraft systems educational", Group.AVIATION),
+        Shortcut("Flight simulator", "flight simulator tutorial", Group.AVIATION),
+        Shortcut("Aircraft maintenance", "aircraft maintenance training educational", Group.AVIATION),
+        Shortcut("Aviation documentary", "aviation documentary official", Group.AVIATION),
+        Shortcut("Podcast Melayu", "podcast bahasa Melayu", Group.PODCAST),
+        Shortcut("Technology podcast", "technology podcast", Group.PODCAST),
+        Shortcut("Business podcast", "entrepreneurship podcast Malaysia", Group.PODCAST),
+        Shortcut("Interview", "Malaysia interview podcast", Group.PODCAST),
+        Shortcut("Mathematics", "mathematics tutorial", Group.EDUCATION),
+        Shortcut("Languages", "learn languages bahasa Melayu", Group.EDUCATION),
+        Shortcut("Science", "science education experiments", Group.EDUCATION),
+        Shortcut("Study skills", "study skills education", Group.EDUCATION),
+        Shortcut("Educational cartoons", "kids educational cartoons official", Group.FAMILY),
+        Shortcut("Family activities", "family activities Malaysia", Group.FAMILY),
+        Shortcut("Story time", "children story time official", Group.FAMILY),
+        Shortcut("Learning ABC", "learn ABC educational official", Group.FAMILY)
     )
 }

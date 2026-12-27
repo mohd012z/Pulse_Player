@@ -1290,25 +1290,145 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun showYouTubeSearch() {
-        val input = EditText(this).apply { hint = "Search videos or music"; setSingleLine(true) }
-        val dialog = AlertDialog.Builder(this).setTitle("Search YouTube").setView(input)
-            .setPositiveButton("Search", null).setNegativeButton("Cancel", null).create()
+    private val youtubeDiscovery by lazy { YouTubeDiscoveryStore(this) }
+
+    private fun showYouTubeSearch(initial: String = "") {
+        val p = YouTubeDiscoveryPolicy
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(8))
+        }
+        val input = EditText(this).apply {
+            hint = "Search videos or music"
+            setSingleLine(true)
+            filters = arrayOf(android.text.InputFilter.LengthFilter(p.QUERY_LIMIT))
+            setText(initial)
+        }
+        body.addView(input)
+        fun choice(label: String, options: List<String>): android.widget.Spinner {
+            body.addView(TextView(this).apply { text = label })
+            return android.widget.Spinner(this).apply {
+                adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_item, options).also {
+                    it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+                }
+                minimumHeight = dp(48)
+                body.addView(this)
+            }
+        }
+        val language = choice("Language hint", p.languages)
+        val content = choice("Content hint", p.content)
+        val recency = choice("Date / popularity hint", p.recency)
+        val duration = choice("Duration hint", p.duration)
+        val quality = choice("Quality hint", p.quality)
+        val captions = choice("Subtitles hint", p.captions)
+        body.addView(TextView(this).apply {
+            text = "Hints refine keywords. Use YouTube Filters on results for exact date, duration, type and other supported filters."
+        })
+        val scroll = ScrollView(this).apply { addView(body) }
+        val dialog = AlertDialog.Builder(this).setTitle("Smart YouTube search").setView(scroll)
+            .setPositiveButton("Search", null).setNeutralButton("Save preset", null)
+            .setNegativeButton("Cancel", null).create()
         dialog.setOnShowListener {
+            fun query(): String = p.compose(input.text.toString(), language.selectedItem.toString(),
+                content.selectedItem.toString(), recency.selectedItem.toString(), duration.selectedItem.toString(),
+                quality.selectedItem.toString(), captions.selectedItem.toString())
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val query = input.text.toString().trim()
-                if (query.isEmpty()) input.error = "Enter a search term"
-                else { dialog.dismiss(); openYouTubeShortcut(query) }
+                val q = query()
+                if (q.isEmpty()) input.error = "Enter a search term"
+                else { dialog.dismiss(); openYouTubeShortcut(q) }
+            }
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                val q = query()
+                if (q.isEmpty()) input.error = "Enter a search term"
+                else {
+                    youtubeDiscovery.saveFavorite(q)
+                    Toast.makeText(this, "Search preset saved", Toast.LENGTH_SHORT).show()
+                    dialog.dismiss()
+                }
             }
         }
         dialog.show()
     }
 
     private fun openYouTubeShortcut(query: String) {
+        val clean = YouTubeDiscoveryPolicy.clean(query)
+        if (clean.isEmpty()) return
         startActivity(Intent(this, ProviderBrowserActivity::class.java).apply {
             putExtra(ProviderBrowserActivity.EXTRA_PROVIDER, "YouTube")
-            putExtra(ProviderBrowserActivity.EXTRA_SEARCH, query)
+            putExtra(ProviderBrowserActivity.EXTRA_SEARCH, clean)
         })
+    }
+
+    private fun showYouTubeRecentSearch() {
+        val items = youtubeDiscovery.searches()
+        if (items.isEmpty()) {
+            Toast.makeText(this, "No recent searches", Toast.LENGTH_SHORT).show()
+            return
+        }
+        showPicker("Recent searches", items.toTypedArray()) { index -> openYouTubeShortcut(items[index]) }
+    }
+
+    private fun showYouTubeRecentVideos() {
+        val items = youtubeDiscovery.opened()
+        if (items.isEmpty()) {
+            Toast.makeText(this, "No recently opened videos", Toast.LENGTH_SHORT).show()
+            return
+        }
+        showPicker("Recently opened videos", items.map { it.title.ifBlank { "Video " + it.id } }.toTypedArray()) { index ->
+            startActivity(Intent(this, ProviderBrowserActivity::class.java).apply {
+                putExtra(ProviderBrowserActivity.EXTRA_PROVIDER, "YouTube")
+                putExtra(ProviderBrowserActivity.EXTRA_VIDEO_ID, items[index].id)
+            })
+        }
+    }
+
+    private fun showYouTubeFavorites() {
+        val items = youtubeDiscovery.favorites()
+        if (items.isEmpty()) {
+            showYouTubeSearch()
+            return
+        }
+        showPicker("Saved search presets", items.toTypedArray()) { index ->
+            val q = items[index]
+            AlertDialog.Builder(this).setTitle(q)
+                .setItems(arrayOf("Search now", "Edit / save a new preset", "Remove preset")) { _, action ->
+                    when (action) {
+                        0 -> openYouTubeShortcut(q)
+                        1 -> showYouTubeSearch(q)
+                        2 -> youtubeDiscovery.removeFavorite(q)
+                        else -> Unit
+                    }
+                }.setNegativeButton("Close", null).show()
+        }
+    }
+
+    private fun showYouTubeHistorySettings() {
+        val enabled = youtubeDiscovery.enabled()
+        AlertDialog.Builder(this).setTitle("YouTube history")
+            .setItems(arrayOf(if (enabled) "Pause history" else "Enable history", "Clear search and opened history",
+                "Delete a recent search", "Delete an opened video")) { _, action ->
+                when (action) {
+                    0 -> youtubeDiscovery.setEnabled(!enabled)
+                    1 -> AlertDialog.Builder(this).setTitle("Clear local YouTube history?")
+                    .setMessage("Saved search presets will be kept. This does not clear your YouTube account history.")
+                    .setPositiveButton("Clear") { _, _ -> youtubeDiscovery.clearHistory() }
+                    .setNegativeButton("Cancel", null).show()
+                    2 -> {
+                        val items = youtubeDiscovery.searches()
+                        if (items.isNotEmpty()) showPicker("Delete search", items.toTypedArray()) { index ->
+                            youtubeDiscovery.removeSearch(items[index])
+                        } else Toast.makeText(this, "No recent searches", Toast.LENGTH_SHORT).show()
+                    }
+                    3 -> {
+                        val items = youtubeDiscovery.opened()
+                        if (items.isNotEmpty()) showPicker("Delete opened video",
+                            items.map { it.title.ifBlank { "Video " + it.id } }.toTypedArray()) { index ->
+                            youtubeDiscovery.removeOpened(items[index].id)
+                        } else Toast.makeText(this, "No recently opened videos", Toast.LENGTH_SHORT).show()
+                    }
+                    else -> Unit
+                }
+            }.setNegativeButton("Close", null).show()
     }
 
     private fun showStreaming() = StreamingDirectoryDialog.show(this, StreamingDirectory.musicCategories)
@@ -1479,7 +1599,11 @@ class MainActivity : Activity() {
         panel(InfinityPage.YOUTUBE, makeInfinityPanel("YouTube", "Quick search · results from YouTube", listOf<Pair<String, () -> Unit>>(
             "YouTube Home" to { openProvider("YouTube") },
             "YouTube Music" to { openProvider("YouTube Music") },
-            "Search YouTube" to { showYouTubeSearch() }
+            "Smart search" to { showYouTubeSearch() },
+            "Recent searches" to { showYouTubeRecentSearch() },
+            "Recently opened" to { showYouTubeRecentVideos() },
+            "Saved presets" to { showYouTubeFavorites() },
+            "History controls" to { showYouTubeHistorySettings() }
         ) + YouTubeShortcutCatalog.Group.entries.map { group ->
             group.title to { showYouTubeGroup(group) }
         }))

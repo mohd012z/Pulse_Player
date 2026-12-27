@@ -28,6 +28,7 @@ class ProviderBrowserActivity : Activity() {
     companion object {
         const val EXTRA_PROVIDER = "provider"
         const val EXTRA_SEARCH = "youtube_search"
+        const val EXTRA_VIDEO_ID = "youtube_video_id"
         const val EXTRA_CHANNEL = "public_youtube_channel"
         private val providers = mapOf(
             "WikiFlix" to "https://wikiflix.toolforge.org/",
@@ -48,6 +49,7 @@ class ProviderBrowserActivity : Activity() {
     private var fullCallback: WebChromeClient.CustomViewCallback? = null
     private var savedUiFlags = 0
     private var home = ""
+    private val youtubeDiscovery by lazy { YouTubeDiscoveryStore(this) }
     private var diagnosticComponent = PulseComponent.YOUTUBE
     @Volatile private var privacyFilterEnabled = true
     private fun dp(value: Int) = (value * resources.displayMetrics.density + .5f).toInt()
@@ -83,8 +85,17 @@ class ProviderBrowserActivity : Activity() {
             val channel = intent.getStringExtra(EXTRA_CHANNEL)
             if (channel != null && EntertainmentCatalog.youtubeChannels.contains(channel)) home = channel
             val query = intent.getStringExtra(EXTRA_SEARCH)?.trim()?.take(160).orEmpty()
-            if (query.isNotEmpty()) home = Uri.parse("https://www.youtube.com/results").buildUpon()
-                .appendQueryParameter("search_query", query).build().toString()
+            if (query.isNotEmpty()) {
+                home = Uri.parse("https://www.youtube.com/results").buildUpon()
+                    .appendQueryParameter("search_query", query).build().toString()
+                if (savedInstanceState == null) youtubeDiscovery.recordSearch(query)
+            } else {
+                val id = intent.getStringExtra(EXTRA_VIDEO_ID).orEmpty()
+                if (YouTubeDiscoveryPolicy.validVideoId(id)) {
+                    home = Uri.parse("https://www.youtube.com/watch").buildUpon()
+                        .appendQueryParameter("v", id).build().toString()
+                }
+            }
         }
         window.statusBarColor = Color.rgb(16, 20, 31)
         window.navigationBarColor = Color.rgb(16, 20, 31)
@@ -166,6 +177,13 @@ class ProviderBrowserActivity : Activity() {
                 }
                 override fun onPageFinished(view: WebView, url: String?) {
                     PulseActivityLog.record(diagnosticComponent, PulseEvent.PAGE_FINISHED)
+                    if (isYouTubeProvider(provider) && view.url == url) {
+                        youtubeDiscovery.observePage(url, view.title.orEmpty())
+                    }
+                }
+                override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                    super.doUpdateVisitedHistory(view, url, isReload)
+                    if (isYouTubeProvider(provider) && !isReload) youtubeDiscovery.observePage(url)
                 }
                 override fun onReceivedSslError(view: WebView, handler: android.webkit.SslErrorHandler, error: android.net.http.SslError) {
                     handler.cancel()
@@ -203,6 +221,9 @@ class ProviderBrowserActivity : Activity() {
         setContentView(shell)
         if (savedInstanceState == null || browser.restoreState(savedInstanceState) == null) browser.loadUrl(home)
     }
+
+    private fun isYouTubeProvider(provider: String): Boolean =
+        provider in setOf("YouTube", "YouTube Music", "YouTube Shorts", "Short Drama")
 
     private fun showTools(provider: String) {
         val actions = mutableListOf<Pair<String, () -> Unit>>(
