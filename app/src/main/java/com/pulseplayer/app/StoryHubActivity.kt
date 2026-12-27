@@ -33,6 +33,28 @@ class StoryHubActivity : Activity() {
     private val episodeEffects = AudioEffectsManager()
     private var resumePosition = 0
     private var foreground = false
+    private val history by lazy { getSharedPreferences("story_history", MODE_PRIVATE) }
+    private var resumeOnForeground = false
+
+    private fun saveEpisodeProgress() {
+        val uri = videos.getOrNull(videoIndex) ?: return
+        val video = activeVideo ?: return
+        history.edit().putString("last_episode", uri.toString())
+            .putInt("position:" + uri.toString(), video.currentPosition.coerceAtLeast(0)).apply()
+    }
+
+    private fun restoreLibrary() {
+        val granted = contentResolver.persistedUriPermissions.filter { it.isReadPermission }.map { it.uri.toString() }.toSet()
+        val saved = runCatching { org.json.JSONArray(history.getString("library", "[]") ?: "[]") }.getOrNull() ?: return
+        for (i in 0 until saved.length()) {
+            val value = saved.optString(i)
+            if (value in granted) videos.add(Uri.parse(value))
+        }
+    }
+
+    private fun saveLibrary() {
+        history.edit().putString("library", org.json.JSONArray(videos.map { it.toString() }).toString()).apply()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,6 +81,7 @@ class StoryHubActivity : Activity() {
             root.setPadding(dp(12), dp(12), dp(12), dp(12))
         }
         setContentView(root)
+        restoreLibrary()
         if (!restoreState(savedInstanceState)) showHub()
     }
 
@@ -205,6 +228,11 @@ class StoryHubActivity : Activity() {
         content.addView(TextView(this).apply {
             text = "Your library"; setTextColor(0xFF75E2C0.toInt()); textSize = 18f; setPadding(0, dp(14), 0, dp(6))
         })
+        val last = videos.indexOfFirst { it.toString() == history.getString("last_episode", null) }
+        if (last >= 0) content.addView(posterCard("Continue watching", "Episode ${last + 1} · Resume", 0xFF245C5B.toInt(), "▶") {
+            videoIndex = last
+            playEpisode()
+        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         content.addView(posterCard("My episodes · ${videos.size}", "Local library · Auto next", 0xFF17677B.toInt(), "▣") { showDrama() }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         content.addView(action("Novel · Open local book") { importNovel() })
         content.addView(action("Content rating preferences") { showRatingSettings() })
@@ -271,21 +299,24 @@ class StoryHubActivity : Activity() {
                 episodeEffects.loadSettings(this, SmartAudioTuning.Content.DIALOGUE)
                 episodeEffects.attach(mediaPlayer.audioSessionId)
                 PulseActivityLog.record(PulseComponent.STORIES, PulseEvent.PLAYING)
-                if (resumePosition > 0) video.seekTo(resumePosition)
+                val position = if (resumePosition > 0) resumePosition else history.getInt("position:" + uri.toString(), 0)
+                if (position > 0) video.seekTo(position)
                 resumePosition = 0
-                if (foreground) video.start()
+                if (foreground) video.start() else resumeOnForeground = true
             }
         }
         video.setOnCompletionListener {
             if (activeVideo !== video) return@setOnCompletionListener
             window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             PulseActivityLog.record(PulseComponent.STORIES, PulseEvent.ENDED)
+            history.edit().putInt("position:" + uri.toString(), 0).apply()
             if (videoIndex + 1 < videos.size) {
                 videoIndex++
                 playEpisode()
             }
         }
         content.addView(action("⏮ Previous episode") {
+            saveEpisodeProgress()
             video.stopPlayback()
             videoIndex = (videoIndex - 1).coerceAtLeast(0)
             playEpisode()
@@ -296,6 +327,7 @@ class StoryHubActivity : Activity() {
             playEpisode()
         })
         content.addView(action("← Episode list") {
+            saveEpisodeProgress()
             video.stopPlayback()
             showDrama()
         })
@@ -367,12 +399,18 @@ class StoryHubActivity : Activity() {
     override fun onResume() {
         super.onResume()
         foreground = true
-        if (activeVideo != null) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (resumeOnForeground) {
+            activeVideo?.start()
+            resumeOnForeground = false
+        }
+        if (activeVideo?.isPlaying == true) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     override fun onPause() {
         foreground = false
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        saveEpisodeProgress()
+        resumeOnForeground = activeVideo?.isPlaying == true
         activeVideo?.pause()
         super.onPause()
     }
@@ -391,6 +429,7 @@ class StoryHubActivity : Activity() {
                 persistDocumentReadGrant(uri, data.flags)
                 if (!videos.contains(uri)) videos.add(uri)
             }
+            saveLibrary()
             if (chosen.isNotEmpty() && videos.isNotEmpty()) {
                 videoIndex = videos.indexOf(chosen.first()).coerceAtLeast(0)
                 playEpisode()
