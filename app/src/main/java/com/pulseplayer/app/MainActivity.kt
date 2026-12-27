@@ -1448,6 +1448,48 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Offline vector-style thumbnail: no bitmap decoding or network on the UI thread. */
+    private fun cinematicCard(name: String, action: () -> Unit): Button {
+        val key = name.lowercase(Locale.ROOT)
+        val (glyph, tint) = when {
+            "drama" in key || "story" in key -> "▶" to 0xFF713C85.toInt()
+            "youtube" in key -> "▶" to 0xFF923044.toInt()
+            "novel" in key -> "▤" to 0xFF76572D.toInt()
+            "radio" in key -> "◉" to 0xFF22665D.toInt()
+            "movie" in key || "cinema" in key || "video" in key -> "▣" to 0xFF344D91.toInt()
+            "music" in key || "audio" in key -> "♫" to 0xFF17677B.toInt()
+            else -> "◆" to 0xFF344F70.toInt()
+        }
+        return button(name, action).apply {
+            textSize = 13f
+            maxLines = 2
+            gravity = android.view.Gravity.CENTER
+            val artwork = object : android.graphics.drawable.Drawable() {
+                private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+                override fun draw(canvas: android.graphics.Canvas) {
+                    val b = bounds
+                    paint.color = 0xFFBCEFFF.toInt()
+                    paint.textSize = b.height() * .78f
+                    paint.textAlign = android.graphics.Paint.Align.CENTER
+                    canvas.drawText(glyph, b.exactCenterX(), b.exactCenterY() - (paint.ascent() + paint.descent()) / 2f, paint)
+                }
+                override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+                override fun setColorFilter(filter: android.graphics.ColorFilter?) { paint.colorFilter = filter }
+                @Deprecated("Deprecated in Android")
+                override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+            }
+            artwork.setBounds(0, 0, dp(42), dp(if (compactLandscape()) 28 else 46))
+            setCompoundDrawables(null, artwork, null, null)
+            compoundDrawablePadding = dp(3)
+            val gradient = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(tint, 0xFF101827.toInt())).apply { cornerRadius = dp(12).toFloat() }
+            background = android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x4475E2C0), gradient, null)
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            contentDescription = name
+        }
+    }
+
     private fun makeInfinityPanel(title: String, subtitle: String, actions: List<Pair<String, () -> Unit>>): View {
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(6), dp(12), dp(6), dp(12)) }
         content.addView(label(title, 22f, COLOR_ACCENT, true))
@@ -1456,8 +1498,8 @@ class MainActivity : Activity() {
         actions.chunked(columns).forEach { items ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             items.forEachIndexed { index, (name, action) ->
-                row.addView(button(name, action).apply { textSize = 13f; maxLines = 2 },
-                    LinearLayout.LayoutParams(0, dp(if (compactLandscape()) 48 else 54), 1f).apply { if (index > 0) marginStart = dp(6) })
+                row.addView(cinematicCard(name, action),
+                    LinearLayout.LayoutParams(0, dp(if (compactLandscape()) 76 else 112), 1f).apply { if (index > 0) marginStart = dp(6) })
             }
             repeat(columns - items.size) { row.addView(View(this), LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(6) }) }
             content.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
