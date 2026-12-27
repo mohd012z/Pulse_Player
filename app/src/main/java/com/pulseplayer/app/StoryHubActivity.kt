@@ -144,9 +144,38 @@ class StoryHubActivity : Activity() {
         })
     }
 
+    private fun posterCard(title: String, subtitle: String, tint: Int, glyph: String, onClick: () -> Unit): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            val art = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                intArrayOf(tint, 0xFF10141F.toInt())).apply { cornerRadius = dp(14).toFloat() }
+            background = android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x4475E2C0), art, null)
+            addView(TextView(context).apply {
+                text = glyph; textSize = 32f; gravity = Gravity.CENTER; setTextColor(-1)
+            })
+            addView(TextView(context).apply {
+                text = title; textSize = 16f; gravity = Gravity.CENTER; setTextColor(-1)
+                maxLines = 3
+            })
+            addView(TextView(context).apply {
+                text = subtitle; textSize = 12f; gravity = Gravity.CENTER
+                setTextColor(0xFFB6C3CD.toInt())
+            })
+            isFocusable = true
+            contentDescription = "$title, $subtitle"
+            setOnClickListener { onClick() }
+        }
+
     private fun showHub() {
         currentScreen = "hub"
         header("Pulse · Short Drama")
+        content.addView(posterCard("Discover short dramas", "Official channels · availability varies", 0xFF713C85.toInt(), "▶") {
+            EntertainmentCatalog.forGroup(language).firstOrNull()?.let { EntertainmentRouter.open(this, it) }
+        }, LinearLayout.LayoutParams(-1, dp(140)).apply { bottomMargin = dp(12) })
         content.addView(TextView(this).apply {
             text = "Browse by language · official sources"
             setTextColor(0xFFB6C3CD.toInt())
@@ -168,13 +197,15 @@ class StoryHubActivity : Activity() {
         })
         EntertainmentCatalog.forGroup(language).forEach { entry ->
             val tag = if (entry.route == EntertainmentCatalog.Route.EXTERNAL) " · app/web" else " · YouTube"
-            content.addView(action(entry.title + tag) { EntertainmentRouter.open(this, entry) },
-                LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(6) })
+            content.addView(posterCard(entry.title, tag.trim().trimStart('·').trim(),
+                if (entry.route == EntertainmentCatalog.Route.EXTERNAL) 0xFF344F70.toInt() else 0xFF713C85.toInt(), "▶") {
+                EntertainmentRouter.open(this, entry)
+            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         }
         content.addView(TextView(this).apply {
             text = "Your library"; setTextColor(0xFF75E2C0.toInt()); textSize = 18f; setPadding(0, dp(14), 0, dp(6))
         })
-        content.addView(action("My episodes · ${videos.size}") { showDrama() })
+        content.addView(posterCard("My episodes · ${videos.size}", "Local library · Auto next", 0xFF17677B.toInt(), "▣") { showDrama() }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         content.addView(action("Novel · Open local book") { importNovel() })
         content.addView(action("Content rating preferences") { showRatingSettings() })
         content.addView(action("Content & privacy") {
