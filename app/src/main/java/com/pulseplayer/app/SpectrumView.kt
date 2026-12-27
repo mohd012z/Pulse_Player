@@ -10,10 +10,15 @@ import android.view.View
 import kotlin.math.hypot
 
 /** Foreground-only, opt-in FFT capture from the active playback session. */
-class SpectrumView(context: Context) : View(context) {
+class SpectrumView(context: Context, private val framesPerSecond: Int = 15) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF75E2C0.toInt() }
     private val levels = FloatArray(32)
-    private var effect: Visualizer? = null
+    private val latest = FloatArray(32)
+    private val frameLock = Any()
+    private var framePosted = false
+    private var shaderWidth = -1
+    private var shaderHeight = -1
+    @Volatile private var effect: Visualizer? = null
 
     fun start(sessionId: Int): Boolean {
         stop()
@@ -27,22 +32,30 @@ class SpectrumView(context: Context) : View(context) {
                 override fun onWaveFormDataCapture(v: Visualizer?, data: ByteArray?, rate: Int) = Unit
                 override fun onFftDataCapture(v: Visualizer?, fft: ByteArray?, rate: Int) {
                     if (fft == null || fft.size < 64) return
-                    val next = FloatArray(levels.size)
-                    for (i in next.indices) {
-                        val bin = 1 + (i.toDouble() / next.size * (fft.size / 2 - 2)).toInt()
-                        val re = fft[bin * 2].toInt().toDouble()
-                        val im = fft[bin * 2 + 1].toInt().toDouble()
-                        next[i] = (hypot(re, im) / 110.0).toFloat().coerceIn(0.025f, 1f)
+                    synchronized(frameLock) {
+                        if (effect !== visualizer) return
+                        for (i in latest.indices) {
+                            // Log frequency mapping emphasizes bass and midrange.
+                            val fraction = i.toDouble() / (latest.size - 1)
+                            val bin = (1 + (Math.pow((fft.size / 2 - 1).toDouble(), fraction) - 1).toInt()).coerceIn(1, fft.size / 2 - 1)
+                            val re = fft[bin * 2].toInt().toDouble()
+                            val im = fft[bin * 2 + 1].toInt().toDouble()
+                            latest[i] = (hypot(re, im) / 110.0).toFloat().coerceIn(.025f, 1f)
+                        }
+                        if (framePosted) return
+                        framePosted = true
                     }
                     post {
-                        // An already queued frame may outlive stop() or a session change.
-                        if (effect === visualizer) {
-                            next.copyInto(levels)
-                            invalidate()
+                        synchronized(frameLock) {
+                            if (effect === visualizer) {
+                                for (i in levels.indices) levels[i] = levels[i] * .45f + latest[i] * .55f
+                                framePosted = false
+                            }
                         }
+                        invalidate()
                     }
                 }
-            }, minOf(12_000, Visualizer.getMaxCaptureRate()), false, true)
+            }, minOf(framesPerSecond.coerceIn(4, 20) * 1000, Visualizer.getMaxCaptureRate()), false, true)
             visualizer.enabled = true
             true
         } catch (ex: Exception) {
@@ -57,7 +70,7 @@ class SpectrumView(context: Context) : View(context) {
         effect = null
         runCatching { old?.enabled = false }
         runCatching { old?.release() }
-        levels.fill(0f)
+        synchronized(frameLock) { framePosted = false; latest.fill(0f); levels.fill(0f) }
         invalidate()
     }
 
@@ -68,6 +81,12 @@ class SpectrumView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        if (shaderWidth != width || shaderHeight != height) {
+            shaderWidth = width; shaderHeight = height
+            paint.shader = android.graphics.LinearGradient(0f, height.toFloat(), 0f, 0f,
+                intArrayOf(0xFF17677B.toInt(), 0xFF75E2C0.toInt(), 0xFFFFD08A.toInt()),
+                null, android.graphics.Shader.TileMode.CLAMP)
+        }
         val gap = width / (levels.size * 1.45f)
         val barWidth = (width - gap * (levels.size - 1)) / levels.size
         levels.forEachIndexed { idx, value ->

@@ -38,6 +38,8 @@ dependencies {
     implementation("androidx.media3:media3-session:$media3Version")
     implementation("androidx.media3:media3-exoplayer-hls:$media3Version")
     implementation("androidx.media3:media3-exoplayer-dash:$media3Version")
+    implementation("androidx.media3:media3-datasource-okhttp:$media3Version")
+    implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:4.12.0")
     implementation("androidx.documentfile:documentfile:1.1.0")
     implementation("com.google.guava:guava:33.4.8-android")
     implementation("androidx.room:room-runtime:2.8.4")

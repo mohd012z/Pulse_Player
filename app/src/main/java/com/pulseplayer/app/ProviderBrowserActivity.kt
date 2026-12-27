@@ -63,6 +63,7 @@ class ProviderBrowserActivity : Activity() {
         fullView = null
         shell.removeView(view)
         page.visibility = View.VISIBLE
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.decorView.systemUiVisibility = savedUiFlags
         val callback = fullCallback
         fullCallback = null
@@ -165,6 +166,7 @@ class ProviderBrowserActivity : Activity() {
                     fullView = view
                     fullCallback = callback
                     page.visibility = View.GONE
+                    window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     shell.addView(view, FrameLayout.LayoutParams(-1, -1))
                     window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or
                         View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
@@ -239,6 +241,11 @@ class ProviderBrowserActivity : Activity() {
                 if (provider == "Spotify") openSpotify(uri) else openExternal(uri)
             }
         )
+        if (provider == "YouTube Music") actions.add(0, "Official app · screen-off when supported" to {
+            val uri = Uri.parse(home)
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri).setPackage("com.google.android.apps.youtube.music")) }
+                .onFailure { openExternal(uri) }
+        })
         if (browser.canGoForward()) actions.add(0, "Forward" to { browser.goForward() })
         AlertDialog.Builder(this).setTitle("Browser tools").setItems(actions.map { it.first }.toTypedArray()) { _, index ->
             actions[index].second()
@@ -297,3 +304,4 @@ class ProviderBrowserActivity : Activity() {
         super.onDestroy()
     }
 }
+

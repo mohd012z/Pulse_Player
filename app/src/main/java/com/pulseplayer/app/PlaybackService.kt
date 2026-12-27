@@ -50,6 +50,35 @@ class PlaybackService : MediaSessionService() {
     private var sleepTask: Runnable? = null
     private var sleepUntilMillis: Long = 0L
     private var restoringState = true
+    private var recoveryAttempt = 0
+    private var retryTask: Runnable? = null
+
+    private fun cancelRecovery(reset: Boolean = true) {
+        retryTask?.let(handler::removeCallbacks)
+        retryTask = null
+        if (reset) recoveryAttempt = 0
+    }
+
+    private fun recoverNetwork(error: androidx.media3.common.PlaybackException) {
+        // Media3 already retries network loads; only recover terminal transient I/O.
+        val network = error.errorCode in setOf(
+            androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+            androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+        )
+        val uri = player.currentMediaItem?.localConfiguration?.uri ?: return
+        val delay = SmartPlaybackPolicy.retryDelay(recoveryAttempt,
+            network && uri.scheme == "https", player.playWhenReady) ?: return
+        val item = player.currentMediaItem ?: return
+        cancelRecovery(false)
+        recoveryAttempt++
+        val task = Runnable {
+            retryTask = null
+            if (player.playWhenReady && player.currentMediaItem == item &&
+                player.playbackState == Player.STATE_IDLE && player.playerError != null) player.prepare()
+        }
+        retryTask = task
+        handler.postDelayed(task, delay)
+    }
 
     private val checkpoint = object : Runnable {
         override fun run() {
@@ -73,6 +102,7 @@ class PlaybackService : MediaSessionService() {
             .build()
         effects.loadSettings(this, SmartAudioTuning.Content.MUSIC)
         player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(NetworkPrivacy.mediaSourceFactory(this))
             .setHandleAudioBecomingNoisy(true)
             // Keep CPU/Wi-Fi available while network audio is actively playing.
             // ExoPlayer manages lock acquisition and release with playback state.
@@ -84,11 +114,13 @@ class PlaybackService : MediaSessionService() {
                         effects.attach(audioSessionId)
                     }
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                        cancelRecovery()
                         val isRadio = mediaItem?.mediaMetadata?.artist?.toString() == "Internet radio · Live"
                         effects.setContentKind(if (isRadio) SmartAudioTuning.Content.RADIO else SmartAudioTuning.Content.MUSIC)
                         persistState()
                     }
                     override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (playbackState == Player.STATE_READY) cancelRecovery()
                         val event = when (playbackState) {
                             Player.STATE_BUFFERING -> PulseEvent.BUFFERING
                             Player.STATE_READY -> PulseEvent.READY
@@ -96,6 +128,9 @@ class PlaybackService : MediaSessionService() {
                             else -> PulseEvent.IDLE
                         }
                         PulseActivityLog.record(PulseComponent.NATIVE_AUDIO, event)
+                    }
+                    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                        if (!playWhenReady) cancelRecovery()
                     }
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         PulseActivityLog.record(PulseComponent.NATIVE_AUDIO, if (isPlaying) PulseEvent.PLAYING else PulseEvent.NOT_PLAYING)
@@ -112,6 +147,7 @@ class PlaybackService : MediaSessionService() {
                         PulseActivityLog.record(PulseComponent.NATIVE_AUDIO, PulseEvent.PLAYBACK_ERROR)
                         Log.e("PulsePlayer", "Playback failed: ${error.errorCodeName}")
                         persistState()
+                        recoverNetwork(error)
                     }
                 })
             }
@@ -286,6 +322,7 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         PulseActivityLog.record(PulseComponent.NATIVE_AUDIO, PulseEvent.CLOSED)
         handler.removeCallbacks(checkpoint)
+        cancelRecovery()
         sleepTask?.let(handler::removeCallbacks)
         sleepTask = null
         persistState()

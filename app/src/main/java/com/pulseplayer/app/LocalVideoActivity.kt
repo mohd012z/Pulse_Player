@@ -253,7 +253,8 @@ class LocalVideoActivity : Activity() {
         effects.release()
         player?.release()
         effects.loadSettings(this, SmartAudioTuning.Content.DIALOGUE)
-        player = ExoPlayer.Builder(this).setHandleAudioBecomingNoisy(true).build().also {
+        player = ExoPlayer.Builder(this).setMediaSourceFactory(NetworkPrivacy.mediaSourceFactory(this))
+            .setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_NETWORK).build().also {
             it.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
                 .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             view?.player = it
@@ -270,6 +271,8 @@ class LocalVideoActivity : Activity() {
                     }
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     PulseActivityLog.record(PulseComponent.NATIVE_VIDEO, if (isPlaying) PulseEvent.PLAYING else PulseEvent.NOT_PLAYING)
+                    if (isPlaying && !isInPictureInPictureMode) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     updateFloatingControls(isInPictureInPictureMode)
                 }
                 override fun onPlayerError(error: PlaybackException) {
@@ -289,6 +292,7 @@ class LocalVideoActivity : Activity() {
     override fun onStop() {
         // Pause only when the user leaves the video screen — not during rotation,
         // where the activity briefly passes through STOP while staying visible.
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (FloatingPlaybackPolicy.pauseOnStop(isChangingConfigurations, isInPictureInPictureMode)) player?.pause()
         super.onStop()
     }
@@ -304,3 +308,4 @@ class LocalVideoActivity : Activity() {
         super.onDestroy()
     }
 }
+

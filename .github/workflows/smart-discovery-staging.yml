@@ -1,4 +1,4 @@
-name: Pulse Smart Discovery staging APK
+name: Pulse V6.3 staging APK
 on:
   push:
     branches: ['feat/smart-youtube-discovery']
@@ -28,7 +28,7 @@ jobs:
       - name: Source checks
         run: python3 scripts/verify_source.py
       - name: Compile and test staging
-        run: gradle --no-daemon --stacktrace :app:testDebugUnitTest :app:assembleDebug -PpulseVersionCode=60200 -PpulseVersionName=6.2.0-staging
+        run: gradle --no-daemon --stacktrace :app:testDebugUnitTest :app:assembleDebug -PpulseVersionCode=60300 -PpulseVersionName=6.3.0-staging
       - name: Verify APK
         run: |
           set -euo pipefail
@@ -37,12 +37,13 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" > apk-badging.txt
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk"
           mkdir -p staging-artifacts
-          cp "$apk" staging-artifacts/Pulse_Player_V62_Staging.apk
+          cp "$apk" staging-artifacts/Pulse_Player_V63_Staging.apk
           cp apk-badging.txt staging-artifacts/
-          (cd staging-artifacts && sha256sum Pulse_Player_V62_Staging.apk > SHA256SUMS.txt)
+          (cd staging-artifacts && sha256sum Pulse_Player_V63_Staging.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: pulse-player-v62-staging-apk
+          name: pulse-player-v63-staging-apk
           path: staging-artifacts/
           if-no-files-found: error
           retention-days: 14
+

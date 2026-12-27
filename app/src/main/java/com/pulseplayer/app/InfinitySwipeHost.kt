@@ -37,7 +37,7 @@ internal class InfinitySwipeHost(context: Context, private val navigate: (Int, F
         reset(false)
         this.page = page
         active = view
-        view.setBackgroundColor(0xFF10141F.toInt())
+        view.background = PulseWallpaper.background(page)
     }
 
     private fun editableAt(v: View, rx: Int, ry: Int): Boolean {
@@ -82,7 +82,9 @@ internal class InfinitySwipeHost(context: Context, private val navigate: (Int, F
                         val offset = InfinityGesture.offset(dx, width.toFloat())
                         active?.translationX = offset
                         if (offset == 0f) preview.visibility = View.GONE else {
-                            preview.text = page.advance(if (offset < 0f) 1 else -1).title
+                            val destination = page.advance(if (offset < 0f) 1 else -1)
+                            preview.text = destination.title
+                            preview.background = PulseWallpaper.background(destination)
                             preview.translationX = if (offset < 0f) width + offset else -width + offset
                             preview.visibility = View.VISIBLE
                         }
@@ -120,3 +122,4 @@ internal class InfinitySwipeHost(context: Context, private val navigate: (Int, F
     }
     override fun onDetachedFromWindow() { reset(false); super.onDetachedFromWindow() }
 }
+

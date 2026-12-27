@@ -676,7 +676,7 @@ class MainActivity : Activity() {
                 return@customCommand
             }
             spectrumView?.stop()
-            val view = SpectrumView(this).apply {
+            val view = SpectrumView(this, if (powerSaving.effectiveMode() == PowerSavingManager.Mode.ECO) 6 else 15).apply {
                 setBackgroundColor(COLOR_BG)
                 minimumHeight = dp(240)
             }
@@ -944,6 +944,14 @@ class MainActivity : Activity() {
             "MY FM" -> "https://my.com.my/"
             else -> return
         }
+        if (destination == "YouTube Music") {
+            showPicker("YouTube Music", arrayOf("Browse inside Pulse", "Official app · screen-off when supported")) {
+                if (it == 0) startActivity(Intent(this, ProviderBrowserActivity::class.java)
+                    .putExtra(ProviderBrowserActivity.EXTRA_PROVIDER, destination))
+                else openOfficialMusic()
+            }
+            return
+        }
         if (destination in listOf("YouTube", "YouTube Music", "JOOX", "Spotify")) {
             val mode = powerSaving.effectiveMode()
             if (mode != PowerSavingManager.Mode.OFF) {
@@ -989,7 +997,7 @@ class MainActivity : Activity() {
     }
 
     private fun showMoreMenu() = showPicker("Settings & tools", arrayOf(
-        "Playback", "Audio & lyrics", "Connections", "Power saving", "Media diagnostics", "Library layout", "App updates"
+        "Playback", "Audio & lyrics", "Connections", "Power saving", "Media diagnostics", "Library layout", "App updates", "Network privacy", "Background playback help"
     )) { index ->
         when (index) {
             0 -> showMoreAction(MoreMenuContract.Action.PLAYBACK)
@@ -1004,6 +1012,8 @@ class MainActivity : Activity() {
             }
             5 -> showLibraryLayout()
             6 -> PulseUpdateManager.settings(this)
+            7 -> NetworkPrivacy.settings(this)
+            8 -> showBackgroundPlaybackHelp()
         }
     }
 
@@ -1158,6 +1168,18 @@ class MainActivity : Activity() {
             .setNegativeButton("Cancel", null)
             .setCancelable(false)
             .show()
+    }
+
+    private fun showBackgroundPlaybackHelp() {
+        val power = getSystemService(POWER_SERVICE) as android.os.PowerManager
+        val battery = if (power.isIgnoringBatteryOptimizations(packageName)) "Battery optimization exemption: enabled"
+            else "Battery optimization exemption: not enabled"
+        AlertDialog.Builder(this).setTitle("Smart background playback")
+            .setMessage("Local music and authorized audio keep playing via the media service when the screen locks. Video stays visible while playing; YouTube Music screen-off depends on the official provider.\n\n${battery}")
+            .setPositiveButton("App battery settings") { _, _ ->
+                runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
+                    .onFailure { status("Open Android Settings → Apps → Pulse Player → Battery.") }
+            }.setNegativeButton("Close", null).show()
     }
 
     private fun showPowerSavingDialog() {
@@ -1441,6 +1463,14 @@ class MainActivity : Activity() {
     private fun compactLandscape(): Boolean = AdaptiveUiPolicy.compact(
         resources.configuration.screenWidthDp, resources.configuration.screenHeightDp, isTelevisionUi())
 
+    private fun openOfficialMusic() {
+        val uri = Uri.parse("https://music.youtube.com/")
+        val intent = Intent(Intent.ACTION_VIEW, uri).setPackage("com.google.android.apps.youtube.music")
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+        runCatching { startActivity(intent) }.onFailure { openOfficialLink(uri.toString()) }
+        status("Screen-off playback depends on YouTube Music account and provider support.")
+    }
+
     private fun showYouTubeGroup(group: YouTubeShortcutCatalog.Group) {
         val items = YouTubeShortcutCatalog.items.filter { it.group == group }
         showPicker(group.title, items.map { it.label }.toTypedArray()) { index ->
@@ -1611,7 +1641,7 @@ class MainActivity : Activity() {
             stretchMode = GridView.STRETCH_COLUMN_WIDTH
             horizontalSpacing = dp(4)
             verticalSpacing = dp(2)
-            setBackgroundColor(COLOR_BG)
+            setBackgroundColor(Color.TRANSPARENT)
             isFastScrollEnabled = true
             isVerticalScrollBarEnabled = true
             isSmoothScrollbarEnabled = true
@@ -1641,6 +1671,7 @@ class MainActivity : Activity() {
         panel(InfinityPage.YOUTUBE, makeInfinityPanel("YouTube", "Quick search · results from YouTube", listOf<Pair<String, () -> Unit>>(
             "YouTube Home" to { openProvider("YouTube") },
             "YouTube Music" to { openProvider("YouTube Music") },
+            "Music · official screen-off" to { openOfficialMusic() },
             "Smart search" to { showYouTubeSearch() },
             "Recent searches" to { showYouTubeRecentSearch() },
             "Recently opened" to { showYouTubeRecentVideos() },
