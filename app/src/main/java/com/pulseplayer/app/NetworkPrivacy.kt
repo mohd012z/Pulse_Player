@@ -33,8 +33,9 @@ internal object NetworkPrivacy {
     fun mediaSourceFactory(context: Context): DefaultMediaSourceFactory {
         // Use local system data sources for content/file URIs; only HTTP media uses DoH.
         val app = context.applicationContext
-        val client = systemClient.newBuilder().dns(Dns { host ->
-            if (enabled(app)) privateDns.lookup(host) else Dns.SYSTEM.lookup(host)
+        val client = systemClient.newBuilder().dns(object : Dns {
+            override fun lookup(hostname: String): List<java.net.InetAddress> =
+                if (enabled(app)) privateDns.lookup(hostname) else Dns.SYSTEM.lookup(hostname)
         }).build()
         return DefaultMediaSourceFactory(DefaultDataSource.Factory(context, OkHttpDataSource.Factory(client)))
     }
