@@ -30,6 +30,7 @@ class StoryHubActivity : Activity() {
     private var language = EntertainmentCatalog.Group.CHINESE
     private var activeNovel: Uri? = null
     private var activeVideo: VideoView? = null
+    private var verticalMode = true
     private val episodeEffects = AudioEffectsManager()
     private var resumePosition = 0
     private var foreground = false
@@ -111,7 +112,7 @@ class StoryHubActivity : Activity() {
         activeVideo?.let { video ->
             val width = resources.displayMetrics.widthPixels - dp(36)
             video.layoutParams = video.layoutParams.apply {
-                height = (width * 9 / 16).coerceIn(dp(180), dp(if (isTelevision()) 540 else 400))
+                height = episodeHeight(width)
             }
             video.requestLayout()
         }
@@ -154,6 +155,7 @@ class StoryHubActivity : Activity() {
 
     private fun header(title: String) {
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        resumeOnForeground = false
         episodeEffects.release()
         activeVideo?.stopPlayback()
         activeVideo = null
@@ -282,6 +284,13 @@ class StoryHubActivity : Activity() {
         content.addView(action("← Stories") { showHub() })
     }
 
+    private fun episodeHeight(width: Int): Int {
+        val portrait = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+        return if (verticalMode && portrait && !isTelevision()) {
+            (width * 16 / 9).coerceAtMost((resources.displayMetrics.heightPixels * 0.72f).toInt()).coerceAtLeast(dp(180))
+        } else (width * 9 / 16).coerceIn(dp(180), dp(if (isTelevision()) 540 else 400))
+    }
+
     private fun playEpisode() {
         currentScreen = "player"
         val uri = videos.getOrNull(videoIndex) ?: return
@@ -290,7 +299,7 @@ class StoryHubActivity : Activity() {
         activeVideo = video
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val width = resources.displayMetrics.widthPixels - dp(36)
-        val videoHeight = (width * 9 / 16).coerceIn(dp(180), dp(if (isTelevision()) 540 else 400))
+        val videoHeight = episodeHeight(width)
         content.addView(video, LinearLayout.LayoutParams(-1, videoHeight))
         video.setVideoURI(uri)
         video.setMediaController(android.widget.MediaController(this).apply { setAnchorView(video) })
@@ -315,6 +324,11 @@ class StoryHubActivity : Activity() {
                 playEpisode()
             }
         }
+        content.addView(action("Switch portrait / landscape player") {
+            verticalMode = !verticalMode
+            video.layoutParams = video.layoutParams.apply { height = episodeHeight(resources.displayMetrics.widthPixels - dp(36)) }
+            video.requestLayout()
+        })
         content.addView(action("⏮ Previous episode") {
             saveEpisodeProgress()
             video.stopPlayback()
